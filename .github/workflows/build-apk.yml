@@ -1,0 +1,129 @@
+name: Build P6-06 Cinema APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_mode:
+        description: 'APK packaging mode (universal or split-abi)'
+        required: true
+        default: 'universal'
+        type: choice
+        options:
+          - universal
+          - split-abi
+  push:
+    branches:
+      - nova
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+      ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_LATEST_HOME }}
+
+    steps:
+      - name: Checkout DangDuyCuoc/aos-AVP
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Python & Pillow
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Pillow for icon generation
+        run: python3 -m pip install --upgrade pip pillow
+
+      - name: Install build packages & repo tool
+        run: |
+          sudo apt-get update || sudo apt-get update
+          sudo apt-get install -y nasm meson ninja-build maven build-essential wget curl unzip git pkg-config
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
+          sudo chmod a+x /usr/local/bin/repo
+          git config --global user.name "P6-06 Cinema CI"
+          git config --global user.email "ci@p606-cinema.local"
+          git config --global color.ui false
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Retrieve full Nova multi-repo source (v6.6)
+        run: |
+          mkdir -p nova
+          cd nova
+          repo init -u https://github.com/nova-video-player/aos-AVP -b nova -m v6_6.xml --depth=1
+          repo sync -j 4 --no-tags --no-clone-bundle
+
+      - name: Apply P6-06 Cinema customizations & verify resources
+        run: |
+          python3 "$GITHUB_WORKSPACE/p606-cinema/scripts/apply_p606_cinema.py" "$GITHUB_WORKSPACE/nova/Video"
+
+      - name: Configure APK signing (ephemeral CI keystore if no secret provided)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cd "$GITHUB_WORKSPACE/nova/Video"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+            {
+              echo "storeFile=release.keystore"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > keystore.properties
+            echo "Using repository release keystore secret."
+          else
+            keytool -genkeypair -v \
+              -keystore p606-ci.keystore \
+              -alias p606cinema \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass p606cinema -keypass p606cinema \
+              -dname "CN=P6-06 Cinema, OU=Cinema, O=P6-06, L=RachGia, ST=KienGiang, C=VN"
+            {
+              echo "storeFile=p606-ci.keystore"
+              echo "storePassword=p606cinema"
+              echo "keyAlias=p606cinema"
+              echo "keyPassword=p606cinema"
+            } > keystore.properties
+            echo "Using generated ephemeral CI keystore for installable APK."
+          fi
+
+      - name: Build P6-06 Cinema APK
+        run: |
+          cd "$GITHUB_WORKSPACE/nova/Video"
+          chmod +x gradlew
+          MODE="${{ inputs.apk_mode || 'universal' }}"
+          if [ "$MODE" = "split-abi" ]; then
+            ./gradlew assembleNoamazonRelease -x lintNoamazonRelease --no-daemon --stacktrace
+          else
+            ./gradlew -Puniversal assembleNoamazonRelease -x lintNoamazonRelease --no-daemon --stacktrace
+          fi
+
+      - name: Inspect built APK (package, label, icon)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT2=$(ls -1 "$SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+          find "$GITHUB_WORKSPACE/nova/Video/build/outputs/apk" -name "*.apk" -print -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
+          for apk in "$GITHUB_WORKSPACE/apk-output"/*.apk; do
+            echo "=== Inspecting $(basename "$apk") ==="
+            "$AAPT2" dump badging "$apk" | grep -E "^(package:|application:|application-label:|application-icon-)"
+          done
+
+      - name: Upload P6-06 Cinema APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: P6-06-Cinema-APK
+          path: apk-output/*.apk
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P6-06 Cinema Core Palette (Pure Black & Gold) -->
+    <color name="p606_bg_primary">#000000</color>
+    <color name="p606_bg_surface">#121212</color>
+    <color name="p606_bg_elevated">#1A1A1A</color>
+    <color name="p606_gold_primary">#D4AF37</color>
+    <color name="p606_gold_bright">#F5C518</color>
+    <color name="p606_gold_muted">#66D4AF37</color>
+    <color name="p606_gold_pressed">#40F5C518</color>
+    <color name="p606_text_primary">#F5F5F5</color>
+    <color name="p606_text_secondary">#A0A0A0</color>
+
+    <!-- Standard Base Colors -->
+    <color name="black">#000000</color>
+    <color name="white">#F5F5F5</color>
+    <color name="white_text">#F5F5F5</color>
+    <color name="white_alpha">#80F5F5F5</color>
+    <color name="lightgrey">#A0A0A0</color>
+    <color name="red">#B71C1C</color>
+
+    <!-- Override ALL legacy Nova Blue Colors -> Gold & Black -->
+    <color name="lightblue200">#F5C518</color>
+    <color name="lightblue400">#F5C518</color>
+    <color name="lightblue500">#D4AF37</color>
+    <color name="lightblue900">#121212</color>
+
+    <!-- Override UI Accent Colors -> Gold -->
+    <color name="ui_accent_primary">#D4AF37</color>
+    <color name="ui_accent_secondary">#F5C518</color>
+    <color name="ui_accent_medium">#D4AF37</color>
+    <color name="ui_accent_dark">#8C6F1A</color>
+    <color name="ui_accent_alpha50">#80D4AF37</color>
+    <color name="ui_text_accent">#F5C518</color>
+
+    <!-- Override ThemeManager Colors (Both Blue & Black variants unified to P6-06 Cinema) -->
+    <color name="theme_primary_blue">#121212</color>
+    <color name="theme_primary_black">#121212</color>
+    <color name="theme_accent_blue">#F5C518</color>
+    <color name="theme_accent_black">#F5C518</color>
+
+    <color name="theme_background_blue">#000000</color>
+    <color name="theme_background_black">#000000</color>
+    <color name="theme_header_blue">#121212</color>
+    <color name="theme_header_black">#121212</color>
+    <color name="theme_toolbar_blue">#121212</color>
+    <color name="theme_toolbar_black">#121212</color>
+
+    <color name="theme_grid_item_blue">#121212</color>
+    <color name="theme_grid_item_black">#121212</color>
+    <color name="grid_item_background">#121212</color>
+
+    <color name="theme_details_primary_blue">#121212</color>
+    <color name="theme_details_primary_black">#121212</color>
+    <color name="theme_details_secondary_blue">#000000</color>
+    <color name="theme_details_secondary_black">#000000</color>
+
+    <color name="theme_category_selector_blue">#33D4AF37</color>
+    <color name="theme_category_selector_black">#33D4AF37</color>
+    <color name="theme_list_pressed_blue">#40F5C518</color>
+    <color name="theme_list_pressed_black">#40F5C518</color>
+    <color name="theme_list_focused_blue">#33D4AF37</color>
+    <color name="theme_list_focused_black">#33D4AF37</color>
+
+    <color name="theme_gradient_start_blue">#000000</color>
+    <color name="theme_gradient_start_black">#000000</color>
+    <color name="theme_gradient_end_blue">#121212</color>
+    <color name="theme_gradient_end_black">#121212</color>
+
+    <color name="theme_rescan_blue">#D4AF37</color>
+    <color name="theme_rescan_black">#D4AF37</color>
+    <color name="theme_search_affordance_blue">#D4AF37</color>
+    <color name="theme_search_affordance_black">#D4AF37</color>
+    <color name="theme_private_mode_blue">#121212</color>
+    <color name="theme_private_mode_black">#121212</color>
+
+    <!-- Leanback / TV Cards & Backgrounds -->
+    <color name="leanback_background">#000000</color>
+    <color name="leanback_background_black">#000000</color>
+    <color name="leanback_background_transparent">#CC000000</color>
+    <color name="leanback_discreet_text_over_background">#A0A0A0</color>
+    <color name="lb_basic_card_bg_color">#121212</color>
+    <color name="lb_basic_card_info_bg_color">#121212</color>
+    <color name="lb_basic_card_title_text_color">#F5F5F5</color>
+    <color name="lb_basic_card_content_text_color">#A0A0A0</color>
+    <color name="lb_default_search_color">#D4AF37</color>
+
+    <!-- Icons, Cards & Video Info -->
+    <color name="default_icon_background">#121212</color>
+    <color name="default_icon_background_no_alpha">#121212</color>
+    <color name="error_text_over_blue_background">#F5C518</color>
+    <color name="video_info_list_item_background">#121212</color>
+    <color name="video_info_next_prev_button_focused">#40D4AF37</color>
+    <color name="video_info_next_prev_button_pressed">#66F5C518</color>
+    <color name="empty_widget_background_color">#121212</color>
+    <color name="label_background_color">#CC000000</color>
+
+    <!-- Overlay progress indicators -->
+    <color name="scanner_progress_text">#A0A0A0</color>
+
+    <!-- Subtitle settings panel -->
+    <color name="subtitle_panel_text_primary">#FFF5F5F5</color>
+    <color name="subtitle_panel_text_secondary">#FFA0A0A0</color>
+    <color name="subtitle_panel_on_accent">#FF000000</color>
+    <color name="subtitle_panel_control_bg">#26D4AF37</color>
+    <color name="subtitle_panel_swatch_border">#80D4AF37</color>
+    <color name="subtitle_panel_preview_bg_start">#FF121212</color>
+    <color name="subtitle_panel_preview_bg_end">#FF000000</color>
+</resources>
