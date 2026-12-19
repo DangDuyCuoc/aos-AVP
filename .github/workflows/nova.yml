@@ -2,9 +2,9 @@
 name: NOVA CI
 on:
   push:
-    branches: [ nova ]
+    branches: [ nova, p606-cinema ]
   pull_request:
-    branches: [ nova ]
+    branches: [ nova, p606-cinema ]
 jobs:
   build:
     runs-on: ubuntu-latest
