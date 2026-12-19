@@ -92,8 +92,6 @@
     <color name="video_info_list_item_background">#121212</color>
     <color name="video_info_next_prev_button_focused">#40D4AF37</color>
     <color name="video_info_next_prev_button_pressed">#66F5C518</color>
-    <color name="empty_widget_background_color">#121212</color>
-    <color name="label_background_color">#CC000000</color>
 
     <!-- Overlay progress indicators -->
     <color name="scanner_progress_text">#A0A0A0</color>

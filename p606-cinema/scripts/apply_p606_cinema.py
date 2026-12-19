@@ -115,6 +115,44 @@ def patch_styles(res_dir: Path):
     styles.write_text(text, encoding="utf-8")
     print("[P6-06] Patched styles.xml accent colors to P6-06 Cinema Gold")
 
+    # Patch dimens.xml in-place to optimize phone poster grid without duplicate resource names
+    dimens = res_dir / "values" / "dimens.xml"
+    if dimens.is_file():
+        d_text = dimens.read_text(encoding="utf-8")
+        updates = {
+            "video_grid_column_width": "114dip",
+            "video_grid_poster_width": "124dip",
+            "video_grid_poster_height": "186dip",
+            "content_grid_vertical_spacing_between_items": "12dip",
+            "content_list_left_margin": "10dip",
+            "content_list_right_margin": "10dip",
+        }
+        for key, val in updates.items():
+            d_text = re.sub(
+                rf'(<dimen\s+name="{key}"[^>]*>).*?(</dimen>)',
+                rf'\g<1>{val}\g<2>',
+                d_text,
+            )
+        dimens.write_text(d_text, encoding="utf-8")
+        print("[P6-06] Updated phone poster grid dimensions in dimens.xml")
+
+    # Patch widget_colors.xml in-place to avoid duplicate resource error with colors.xml
+    wcolors = res_dir / "values" / "widget_colors.xml"
+    if wcolors.is_file():
+        w_text = wcolors.read_text(encoding="utf-8")
+        w_text = re.sub(
+            r'(<color\s+name="empty_widget_background_color"[^>]*>).*?(</color>)',
+            r'\g<1>#121212\g<2>',
+            w_text,
+        )
+        w_text = re.sub(
+            r'(<color\s+name="label_background_color"[^>]*>).*?(</color>)',
+            r'\g<1>#CC000000\g<2>',
+            w_text,
+        )
+        wcolors.write_text(w_text, encoding="utf-8")
+        print("[P6-06] Updated widget_colors.xml to P6-06 Cinema dark surface")
+
 
 def patch_theme_manager(video_dir: Path):
     tm = video_dir / "src/main/java/com/archos/mediacenter/video/utils/ThemeManager.java"
