@@ -36,7 +36,7 @@
         android:drawSelectorOnTop="true"
         android:visibility="gone" />
 
-    <!-- Mode 2: Compact Vertical Poster Rail (left) + Full Info & Play Panel (right) -->
+    <!-- Mode 2: Centered Vertical Poster Rail (left) + Full Info & Play Panel (right) -->
     <LinearLayout
         android:id="@+id/p606_split_container"
         android:layout_width="match_parent"
@@ -48,14 +48,14 @@
 
         <ListView
             android:id="@+id/archos_list_view"
-            style="@style/ArchosGridView"
-            android:layout_width="108dp"
+            android:layout_width="104dp"
             android:layout_height="match_parent"
-            android:paddingStart="6dp"
-            android:paddingEnd="4dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:padding="6dp"
+            android:clipToPadding="false"
             android:choiceMode="singleChoice"
+            android:cacheColorHint="#00000000"
+            android:drawSelectorOnTop="false"
+            android:scrollbars="none"
             android:divider="@null"
             android:dividerHeight="6dp" />
 
@@ -67,7 +67,7 @@
             android:layout_marginTop="8dp"
             android:layout_marginEnd="8dp"
             android:layout_marginBottom="8dp"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="2dp"
             android:background="@drawable/p606_preview_card_bg"
             android:fillViewport="true"
             android:visibility="gone">
@@ -102,8 +102,8 @@
                     android:layout_marginTop="8dp"
                     android:background="@drawable/p606_tab_active_bg"
                     android:gravity="center"
-                    android:paddingTop="6dp"
-                    android:paddingBottom="6dp"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp"
                     android:text="@string/p606_preview_tap_to_play"
                     android:textColor="@color/p606_gold_bright"
                     android:textSize="13sp"
@@ -164,6 +164,16 @@
                         android:visibility="gone"
                         android:contentDescription="@null" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/p606_preview_credits"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/p606_text_primary"
+                    android:textSize="12sp"
+                    android:lineSpacingMultiplier="1.2"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/p606_preview_plot"

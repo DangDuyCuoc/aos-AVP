@@ -410,7 +410,27 @@ def patch_browser_category(video_dir: Path):
         "BrowserCategory remove Library section from drawer",
     )
 
-    # 2. Remove Nova version header, Help/FAQ, and Sponsor; keep Settings + Rescan under Settings section
+    # 2. Replace "Các tệp mạng &" header with "Cài đặt & Quản lý" at top of drawer
+    replace_exact(
+        bc,
+        '        mCategoryList.add(getText(R.string.leanback_browsing));',
+        '        mCategoryList.add(getText(R.string.p606_settings_section));',
+        "BrowserCategory move Cài đặt & Quản lý header to top",
+    )
+
+    # 3. Remove Cloud (Đám mây / ITEM_ID_PROVIDER) which only opens system file picker / internal storage
+    replace_exact(
+        bc,
+        """        ItemData itemData = new ItemData();
+        itemData.icon = R.drawable.cloud_24px;
+        itemData.text = R.string.provider_folders;
+        itemData.id = ITEM_ID_PROVIDER;
+        mCategoryList.add(itemData);""",
+        """        // P6-06 Cinema: removed redundant Cloud/SAF picker entry (duplicates Internal Storage)""",
+        "BrowserCategory remove Đám mây (Cloud) item",
+    )
+
+    # 4. Remove Nova version header, Help/FAQ, Sponsor, and duplicate second header; keep Settings + Rescan
     replace_exact(
         bc,
         """    private void addLastItems() {
@@ -437,7 +457,6 @@ def patch_browser_category(video_dir: Path):
         }
     }""",
         """    private void addLastItems() {
-        mCategoryList.add(getText(R.string.p606_settings_section));
         ItemData itemData = new ItemData();
         itemData.icon = R.drawable.android29_ic_settings;
         itemData.text = R.string.preferences;
@@ -447,7 +466,7 @@ def patch_browser_category(video_dir: Path):
         itemData.text = R.string.rescan;
         mCategoryList.add(itemData);
     }""",
-        "BrowserCategory clean drawer footer (no Nova version, no Help/FAQ)",
+        "BrowserCategory clean drawer footer (no Nova version, no Help/FAQ, single top header)",
     )
 
     # 3. Close drawer cleanly after clicking Preferences or Rescan
@@ -903,6 +922,27 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             bmIcon.setVisibility(video.getResumeMs() > 0 ? View.VISIBLE : View.GONE);
         }
 
+        TextView creditsView = mRootView.findViewById(R.id.p606_preview_credits);
+        if (creditsView != null) {
+            StringBuilder credits = new StringBuilder();
+            if (video instanceof Movie) {
+                Movie m = (Movie) video;
+                if (m.getDirector() != null && !m.getDirector().trim().isEmpty()) {
+                    credits.append("Đạo diễn: ").append(m.getDirector().trim());
+                }
+                if (m.getActors() != null && !m.getActors().trim().isEmpty()) {
+                    if (credits.length() > 0) credits.append("\n");
+                    credits.append("Diễn viên: ").append(m.getActors().trim());
+                }
+            }
+            if (credits.length() > 0) {
+                creditsView.setText(credits.toString());
+                creditsView.setVisibility(View.VISIBLE);
+            } else {
+                creditsView.setVisibility(View.GONE);
+            }
+        }
+
         if (plotView != null) {
             String plot = video.getDescriptionBody();
             if (plot != null && !plot.trim().isEmpty()) {
@@ -1152,6 +1192,26 @@ def patch_leanback_defaults(video_dir: Path):
             changed += 1
     vpc.write_text(text, encoding="utf-8")
     print(f"[P6-06] Updated {changed} Leanback default row preferences in VideoPreferencesCommon.java")
+
+    # Hide "Nova v6.6.16 / Select to open the store" row at top of Settings screen
+    replace_exact(
+        vpc,
+        """        mVersionPreference = findPreference("preferences_version");
+        if (mVersionPreference != null) {
+            mVersionPreference.setTitle(mSharedPreferences.getString("nova_version", "@string/APP_INFO"));
+            mVersionPreference.setSummary(R.string.version_open_store_summary);
+            mVersionPreference.setSelectable(true);
+            mVersionPreference.setOnPreferenceClickListener(preference -> {
+                openStoreListing();
+                return true;
+            });
+        }""",
+        """        mVersionPreference = findPreference("preferences_version");
+        if (mVersionPreference != null) {
+            mVersionPreference.setVisible(false);
+        }""",
+        "VideoPreferencesCommon hide Nova v6.6.16 version row in Settings",
+    )
 
 
 def verify(video_dir: Path):
