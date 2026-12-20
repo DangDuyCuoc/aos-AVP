@@ -61,20 +61,19 @@ def make_adaptive_foreground(src: Image.Image, size: int) -> Image.Image:
 
 
 def make_tv_banner(src: Image.Image, width: int, height: int) -> Image.Image:
-    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 255))
-    # Subtle gold top/bottom accent hairlines
-    draw = ImageDraw.Draw(canvas)
-    border_h = max(1, height // 60)
-    draw.rectangle((0, 0, width, border_h), fill=(212, 175, 55, 220))
-    draw.rectangle((0, height - border_h, width, height), fill=(212, 175, 55, 220))
-
-    logo_h = int(round(height * 0.86))
+    # Full-bleed 16:9 center-crop from dedicated TV banner artwork (no black corner bars)
     img = src.copy()
-    img.thumbnail((width - 16, logo_h), Image.Resampling.LANCZOS)
-    x = (width - img.width) // 2
-    y = (height - img.height) // 2
-    canvas.paste(img, (x, y), img)
-    return canvas
+    target_ratio = width / float(height)
+    src_ratio = img.width / float(img.height)
+    if src_ratio > target_ratio:
+        new_w = int(round(img.height * target_ratio))
+        left = (img.width - new_w) // 2
+        img = img.crop((left, 0, left + new_w, img.height))
+    elif src_ratio < target_ratio:
+        new_h = int(round(img.width / target_ratio))
+        top = (img.height - new_h) // 2
+        img = img.crop((0, top, img.width, top + new_h))
+    return img.resize((width, height), Image.Resampling.LANCZOS)
 
 
 def remove_if_exists(path: Path):
@@ -97,8 +96,10 @@ def main():
         raise FileNotFoundError(f"Video res/ dir not found: {res_dir}")
 
     src_img = Image.open(src_path).convert("RGBA")
+    banner_src_path = src_path.parent / "p606_tv_banner_source.jpg"
+    banner_src_img = Image.open(banner_src_path).convert("RGBA") if banner_src_path.is_file() else src_img
 
-    # 1. Generate all mipmap densities and remove legacy .webp icons to prevent AAPT2 duplicates
+    # 1. Generate all mipmap densities for phone icons (unchanged) and remove legacy .webp icons
     for density, px in MIPMAP_SIZES.items():
         d_dir = res_dir / f"mipmap-{density}"
         d_dir.mkdir(parents=True, exist_ok=True)
@@ -114,18 +115,22 @@ def main():
         round_img.save(d_dir / "ic_launcher_round.png", format="PNG", optimize=True)
         fg_img.save(d_dir / "ic_launcher_foreground.png", format="PNG", optimize=True)
 
-        # Also replace Nova alias icons so no legacy Nova icon remains anywhere
         launcher_img.save(d_dir / "nova.png", format="PNG", optimize=True)
         fg_img.save(d_dir / "nova_foreground.png", format="PNG", optimize=True)
         launcher_img.save(d_dir / "nova_private.png", format="PNG", optimize=True)
 
-    # 2. Generate Android TV banners for all densities
+    # 2. Generate 16:9 Android TV banners across all drawable-*dpi and mipmap-*dpi densities (320x180 at xhdpi)
     for density, (w, h) in TV_BANNER_SIZES.items():
+        banner = make_tv_banner(banner_src_img, w, h)
         d_dir = res_dir / f"drawable-{density}"
         d_dir.mkdir(parents=True, exist_ok=True)
         remove_if_exists(d_dir / "nova_banner.webp")
-        banner = make_tv_banner(src_img, w, h)
         banner.save(d_dir / "nova_banner.png", format="PNG", optimize=True)
+
+        m_dir = res_dir / f"mipmap-{density}"
+        m_dir.mkdir(parents=True, exist_ok=True)
+        remove_if_exists(m_dir / "nova_banner.webp")
+        banner.save(m_dir / "nova_banner.png", format="PNG", optimize=True)
 
     # 3. Replace top-level store/web icons
     store_icon = make_square_canvas(src_img, 512, fill_ratio=0.96)
@@ -134,7 +139,7 @@ def main():
     if (video_dir / "nova-playstore.png").exists():
         store_icon.save(video_dir / "nova-playstore.png", format="PNG", optimize=True)
 
-    print("[P6-06 Cinema] Generated all mipmap icons, round icons, adaptive foregrounds, and TV banners.")
+    print("[P6-06 Cinema] Generated all phone icons + 16:9 Android TV banners (drawable-*dpi & mipmap-*dpi).")
 
 
 if __name__ == "__main__":

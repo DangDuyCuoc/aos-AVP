@@ -68,6 +68,27 @@ def patch_manifest(manifest_path: Path):
         )
         manifest_path.write_text(text, encoding="utf-8")
 
+    # Ensure LEANBACK_LAUNCHER activity explicitly declares 16:9 TV banner and P6-06 Cinema label
+    replace_exact(
+        manifest_path,
+        """        <activity
+            android:name="com.archos.mediacenter.video.leanback.MainActivityLeanback"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="archos.task.video"
+            android:theme="@style/MyLeanbackTheme.Launcher">""",
+        """        <activity
+            android:name="com.archos.mediacenter.video.leanback.MainActivityLeanback"
+            android:banner="@drawable/nova_banner"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/nova"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="archos.task.video"
+            android:theme="@style/MyLeanbackTheme.Launcher">""",
+        "AndroidManifest explicit TV banner & label on LEANBACK_LAUNCHER",
+    )
+
 
 def patch_build_gradle(gradle_path: Path):
     text = gradle_path.read_text(encoding="utf-8")
@@ -1470,6 +1491,87 @@ def verify(video_dir: Path):
     print("[PASS] Fixed [Phim | Video Clip] tabs, Gold Settings gear, cleaned drawer, dual Grid/Split modes, one-tap play, and Player rotate + safe guards verified.")
 
 
+def patch_android_tv_unification(video_dir: Path):
+    # 1. EntryActivity always launches unified MainActivity (never old Nova Leanback TV UI)
+    ea = video_dir / "src/main/java/com/archos/mediacenter/video/EntryActivity.java"
+    replace_exact(
+        ea,
+        """        Class activityToLaunch = null;
+        if (UiChoiceDialog.applicationIsInLeanbackMode(this)) {
+            activityToLaunch = MainActivityLeanback.class;
+        } else {
+            activityToLaunch = MainActivity.class;
+        }""",
+        """        // P6-06 Cinema: unified UI on both Phone & Android TV (D-pad + 16:9 widescreen optimized)
+        Class activityToLaunch = MainActivity.class;""",
+        "EntryActivity unify TV & Phone onto MainActivity",
+    )
+
+    # 2. MainActivityLeanback (LEANBACK_LAUNCHER) immediately forwards to MainActivity
+    mal = video_dir / "src/main/java/com/archos/mediacenter/video/leanback/MainActivityLeanback.java"
+    replace_exact(
+        mal,
+        """        super.onCreate(savedInstanceState);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {""",
+        """        super.onCreate(savedInstanceState);
+
+        // P6-06 Cinema: redirect Android TV Leanback launch straight to unified MainActivity
+        Intent tvIntent = new Intent(this, com.archos.mediacenter.video.browser.MainActivity.class);
+        tvIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (getIntent() != null) {
+            if (getIntent().getData() != null) tvIntent.setData(getIntent().getData());
+            if (getIntent().getExtras() != null) tvIntent.putExtras(getIntent().getExtras());
+        }
+        startActivity(tvIntent);
+        finish();
+        return;
+
+        /* unreachable legacy Leanback setup preserved for compilation reference */
+        /* getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) { */
+        //""",
+        "MainActivityLeanback redirect to unified MainActivity",
+    )
+    # Restore valid Java syntax cleanly without commenting out half the method
+    mal_text = mal.read_text(encoding="utf-8")
+    mal_text = mal_text.replace(
+        """        finish();
+        return;
+
+        /* unreachable legacy Leanback setup preserved for compilation reference */
+        /* getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) { */
+        //""",
+        """        finish();
+        if (true) return;
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {""",
+        1,
+    )
+    mal.write_text(mal_text, encoding="utf-8")
+
+    # 3. MainActivity: TV remote MENU button toggles the Settings & Network drawer cleanly
+    ma = video_dir / "src/main/java/com/archos/mediacenter/video/browser/MainActivity.java"
+    replace_exact(
+        ma,
+        """            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                launchGlobalResume();
+                return true;
+        }""",
+        """            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                launchGlobalResume();
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+                if (safeIsDrawerOpen()) {
+                    safeCloseDrawer();
+                } else {
+                    safeOpenDrawer();
+                }
+                return true;
+        }""",
+        "MainActivity TV remote MENU key toggles Settings drawer",
+    )
+
+
 def main():
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <path_to_Video_module>", file=sys.stderr)
@@ -1499,6 +1601,7 @@ def main():
     patch_one_tap_play_and_split_preview(video_dir)
     patch_player_rotation_and_safe_guards(video_dir)
     patch_leanback_defaults(video_dir)
+    patch_android_tv_unification(video_dir)
     verify(video_dir)
 
 

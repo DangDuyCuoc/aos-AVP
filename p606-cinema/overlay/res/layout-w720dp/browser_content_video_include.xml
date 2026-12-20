@@ -1,0 +1,475 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV / 16:9 Widescreen Layout (w720dp+): Does NOT affect phone portrait UI -->
+<RelativeLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/p606_bg_primary">
+
+    <View
+        android:id="@+id/menu_anchor"
+        android:layout_width="1px"
+        android:layout_height="1px"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentTop="true"
+        android:visibility="invisible" />
+
+    <TextView
+        android:id="@+id/connection_button"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/connection_button_height"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentTop="true"
+        android:layout_marginBottom="@dimen/connection_button_vertical_spacing"
+        android:paddingStart="@dimen/connection_button_padding"
+        android:paddingEnd="@dimen/connection_button_padding"
+        android:background="@drawable/square_button"
+        android:gravity="center"
+        android:focusable="true"
+        android:visibility="gone" />
+
+    <!-- Mode 1: TV Poster Grid (D-pad friendly) -->
+    <com.archos.mediacenter.video.browser.HeaderGridView
+        android:id="@+id/archos_grid_view"
+        style="@style/ArchosGridView"
+        android:layout_below="@id/connection_button"
+        android:layout_alignWithParentIfMissing="true"
+        android:drawSelectorOnTop="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
+    <!-- Mode 2: TV 16:9 Split View (Left 148dp Poster Rail + Right Widescreen Hero Poster & 4 Info Cards) -->
+    <LinearLayout
+        android:id="@+id/p606_split_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/connection_button"
+        android:layout_alignWithParentIfMissing="true"
+        android:orientation="horizontal"
+        android:baselineAligned="false">
+
+        <ListView
+            android:id="@+id/archos_list_view"
+            android:layout_width="148dp"
+            android:layout_height="match_parent"
+            android:padding="10dp"
+            android:clipToPadding="false"
+            android:choiceMode="singleChoice"
+            android:cacheColorHint="#00000000"
+            android:drawSelectorOnTop="false"
+            android:scrollbars="none"
+            android:divider="@null"
+            android:dividerHeight="10dp"
+            android:focusable="true"
+            android:nextFocusRight="@+id/p606_preview_play_hint" />
+
+        <ScrollView
+            android:id="@+id/p606_preview_panel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="16dp"
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/p606_preview_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- TV Widescreen Top Row: Hero Poster (left) + Title/Overview/Watch Button (right) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:baselineAligned="false">
+
+                    <FrameLayout
+                        android:layout_width="180dp"
+                        android:layout_height="270dp"
+                        android:background="@drawable/rounded_rectangle"
+                        android:clipToOutline="true">
+
+                        <ImageView
+                            android:id="@+id/p606_preview_poster"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:nextFocusLeft="@id/archos_list_view"
+                            android:nextFocusRight="@id/p606_preview_play_hint"
+                            android:scaleType="centerCrop"
+                            android:contentDescription="@null" />
+                    </FrameLayout>
+
+                    <!-- CARD 1: Overview right next to Poster on 16:9 TV -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="14dp"
+                        android:background="@drawable/p606_preview_card_bg"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:id="@+id/p606_preview_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/p606_gold_bright"
+                            android:textSize="20sp"
+                            android:textStyle="bold"
+                            android:textIsSelectable="true" />
+
+                        <LinearLayout
+                            android:id="@+id/p606_preview_meta_row"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/p606_preview_meta"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/p606_gold_primary"
+                                android:textSize="14sp"
+                                android:textIsSelectable="true"
+                                android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/p606_preview_rating_badge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/p606_tab_active_bg"
+                                android:paddingStart="7dp"
+                                android:paddingEnd="7dp"
+                                android:paddingTop="1dp"
+                                android:paddingBottom="1dp"
+                                android:textColor="@color/p606_gold_bright"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:textIsSelectable="true"
+                                android:visibility="gone" />
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <ImageView
+                                android:id="@+id/p606_preview_bm_icon"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_marginStart="6dp"
+                                android:src="@drawable/label_bookmark_small"
+                                android:visibility="gone"
+                                android:contentDescription="@null" />
+
+                            <ImageView
+                                android:id="@+id/p606_preview_sub_icon"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_marginStart="6dp"
+                                android:src="@drawable/label_subtitles_small"
+                                android:visibility="gone"
+                                android:contentDescription="@null" />
+
+                            <ImageView
+                                android:id="@+id/p606_preview_net_icon"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_marginStart="6dp"
+                                android:src="@drawable/label_network_small"
+                                android:visibility="gone"
+                                android:contentDescription="@null" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/p606_preview_play_hint"
+                            android:layout_width="220dp"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/p606_watch_btn_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:nextFocusLeft="@id/archos_list_view"
+                            android:nextFocusDown="@+id/p606_btn_get_subs"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingStart="18dp"
+                            android:paddingEnd="18dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:src="@drawable/ic_p606_cinema_reel"
+                                android:contentDescription="@null" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/p606_preview_tap_to_play"
+                                android:textColor="#FFF3C4"
+                                android:textSize="16sp"
+                                android:textStyle="bold"
+                                android:letterSpacing="0.03" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/p606_preview_plot"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:textColor="@color/p606_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="italic"
+                            android:lineSpacingMultiplier="1.3"
+                            android:textIsSelectable="true"
+                            android:text="@string/p606_preview_empty" />
+
+                        <TextView
+                            android:id="@+id/p606_preview_genres"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textColor="@color/p606_text_secondary"
+                            android:textSize="13sp"
+                            android:textIsSelectable="true"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- CARD 2: File Info -->
+                <LinearLayout
+                    android:id="@+id/p606_card_file_info"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/p606_preview_card_bg"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Thông tin tệp"
+                        android:textColor="@color/p606_gold_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/p606_file_name"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textIsSelectable="true" />
+
+                    <TextView
+                        android:id="@+id/p606_file_path"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/p606_text_secondary"
+                        android:textSize="13sp"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_file_size_dur"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_file_video_track"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:lineSpacingMultiplier="1.25"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_file_audio_track"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:lineSpacingMultiplier="1.25"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- CARD 3: Subtitles -->
+                <LinearLayout
+                    android:id="@+id/p606_card_subtitles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/p606_preview_card_bg"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Phụ đề"
+                        android:textColor="@color/p606_gold_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/p606_subtitles_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:lineSpacingMultiplier="1.25"
+                        android:textIsSelectable="true" />
+
+                    <TextView
+                        android:id="@+id/p606_btn_get_subs"
+                        android:layout_width="240dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/p606_tab_inactive_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:nextFocusLeft="@id/archos_list_view"
+                        android:gravity="center"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
+                        android:text="NHẬN PHỤ ĐỀ TRỰC TUYẾN"
+                        android:textColor="@color/p606_gold_bright"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- CARD 4: TMDB / IMDb & Cast -->
+                <LinearLayout
+                    android:id="@+id/p606_card_tmdb"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/p606_preview_card_bg"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="TMDB"
+                            android:textColor="@color/p606_gold_bright"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:letterSpacing="0.08" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/p606_tab_active_bg"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingBottom="2dp"
+                            android:text="IMDb"
+                            android:textColor="@color/p606_gold_bright"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/p606_tmdb_director"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_tmdb_writer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_tmdb_studio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_tmdb_cast_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Dàn diễn viên"
+                        android:textColor="@color/p606_gold_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/p606_tmdb_cast"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/p606_text_primary"
+                        android:textSize="14sp"
+                        android:lineSpacingMultiplier="1.3"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+
+    <ViewStub
+        android:id="@+id/empty_view"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_centerInParent="true"
+        android:layout_margin="20dip"
+        android:inflatedId="@+id/empty_view"
+        android:layout="@layout/browser_empty_item_with_button" />
+
+</RelativeLayout>
