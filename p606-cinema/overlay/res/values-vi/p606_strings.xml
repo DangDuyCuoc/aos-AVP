@@ -6,7 +6,7 @@
     <string name="p606_settings_menu">Cài đặt</string>
     <string name="p606_view_mode_toggle">Đổi chế độ hiển thị</string>
     <string name="p606_preview_empty">Chọn poster bên trái để xem thông tin, chạm vào đây để phát</string>
-    <string name="p606_preview_tap_to_play">▶  Chạm để phát phim</string>
+    <string name="p606_preview_tap_to_play">Xem Phim</string>
     <string name="p606_rotate_screen">Xoay màn hình</string>
     <string name="p606_orientation_landscape">Màn hình: Ngang</string>
     <string name="p606_orientation_portrait">Màn hình: Dọc</string>

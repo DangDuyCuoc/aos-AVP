@@ -804,7 +804,8 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
 
         mAdapterByVideoObjects = (AdapterByVideoObjectsInterface) mBrowserAdapter;
     }""",
-        """    private com.archos.mediacenter.video.browser.adapters.object.Video mP606PreviewVideo;
+        """    private static final java.util.concurrent.ExecutorService P606_TAG_EXECUTOR = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private com.archos.mediacenter.video.browser.adapters.object.Video mP606PreviewVideo;
 
     @Override
     protected void postBindAdapter() {
@@ -922,25 +923,33 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             bmIcon.setVisibility(video.getResumeMs() > 0 ? View.VISIBLE : View.GONE);
         }
 
+        TextView genresView = mRootView.findViewById(R.id.p606_preview_genres);
         TextView creditsView = mRootView.findViewById(R.id.p606_preview_credits);
-        if (creditsView != null) {
-            StringBuilder credits = new StringBuilder();
-            if (video instanceof Movie) {
-                Movie m = (Movie) video;
-                if (m.getDirector() != null && !m.getDirector().trim().isEmpty()) {
-                    credits.append("Đạo diễn: ").append(m.getDirector().trim());
-                }
-                if (m.getActors() != null && !m.getActors().trim().isEmpty()) {
-                    if (credits.length() > 0) credits.append("\\n");
-                    credits.append("Diễn viên: ").append(m.getActors().trim());
-                }
+        TextView techView = mRootView.findViewById(R.id.p606_preview_tech);
+        if (genresView != null) genresView.setVisibility(View.GONE);
+        if (creditsView != null) creditsView.setVisibility(View.GONE);
+
+        if (techView != null) {
+            StringBuilder tech = new StringBuilder();
+            String vFmt = video.getCalculatedVideoFormat();
+            String aFmt = video.getCalculatedBestAudioFormat();
+            if (vFmt != null && !vFmt.trim().isEmpty()) tech.append("Video: ").append(vFmt.trim());
+            if (aFmt != null && !aFmt.trim().isEmpty()) {
+                if (tech.length() > 0) tech.append("  •  ");
+                tech.append("Âm thanh: ").append(aFmt.trim());
             }
-            if (credits.length() > 0) {
-                creditsView.setText(credits.toString());
-                creditsView.setVisibility(View.VISIBLE);
-            } else {
-                creditsView.setVisibility(View.GONE);
+            if (tech.length() > 0) tech.append("\\n");
+            tech.append("Phụ đề: ").append(video.hasSubs() ? "Có sẵn" : "Chưa có");
+            long sizeBytes = video.getSize();
+            if (sizeBytes > 0) {
+                tech.append("  •  Dung lượng: ").append(android.text.format.Formatter.formatFileSize(mContext, sizeBytes));
             }
+            String fname = video.getFileNameWithExtension();
+            if (fname != null && !fname.trim().isEmpty()) {
+                tech.append("\\nTệp: ").append(fname.trim());
+            }
+            techView.setText(tech.toString());
+            techView.setVisibility(View.VISIBLE);
         }
 
         if (plotView != null) {
@@ -950,6 +959,54 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             } else {
                 plotView.setText(R.string.p606_preview_empty);
             }
+        }
+
+        // Load full scraper tags (genres, full plot, director, writer, cast) asynchronously like VideoInfoActivity
+        final android.content.Context appCtx = mContext != null ? mContext.getApplicationContext() : null;
+        if (appCtx != null) {
+            P606_TAG_EXECUTOR.execute(() -> {
+                try {
+                    com.archos.mediascraper.BaseTags tags = video.getFullScraperTags(appCtx);
+                    if (tags == null) return;
+                    final String fullPlot = tags.getPlot();
+                    final String genres = (tags instanceof com.archos.mediascraper.VideoTags)
+                            ? ((com.archos.mediascraper.VideoTags) tags).getGenresFormatted(appCtx) : null;
+                    final String director = tags.getDirectorsFormatted();
+                    final String writer = tags.getWritersFormatted();
+                    final String actors = tags.getActorsFormatted();
+
+                    android.app.Activity act = getActivity();
+                    if (act == null || act.isFinishing()) return;
+                    act.runOnUiThread(() -> {
+                        if (mP606PreviewVideo != video || mRootView == null) return;
+                        if (genresView != null && genres != null && !genres.trim().isEmpty()) {
+                            genresView.setText("Thể loại: " + genres.trim());
+                            genresView.setVisibility(View.VISIBLE);
+                        }
+                        if (plotView != null && fullPlot != null && !fullPlot.trim().isEmpty()) {
+                            plotView.setText(fullPlot.trim());
+                        }
+                        if (creditsView != null) {
+                            StringBuilder cr = new StringBuilder();
+                            if (director != null && !director.trim().isEmpty()) {
+                                cr.append("Đạo diễn: ").append(director.trim());
+                            }
+                            if (writer != null && !writer.trim().isEmpty()) {
+                                if (cr.length() > 0) cr.append("\\n");
+                                cr.append("Biên kịch: ").append(writer.trim());
+                            }
+                            if (actors != null && !actors.trim().isEmpty()) {
+                                if (cr.length() > 0) cr.append("\\n");
+                                cr.append("Diễn viên: ").append(actors.trim());
+                            }
+                            if (cr.length() > 0) {
+                                creditsView.setText(cr.toString());
+                                creditsView.setVisibility(View.VISIBLE);
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            });
         }
 
         if (posterView != null) {
