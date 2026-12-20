@@ -114,7 +114,7 @@ jobs:
           cd "$GITHUB_WORKSPACE/nova/Video"
           chmod +x gradlew
           MODE="${{ inputs.apk_mode || 'universal' }}"
-          GRADLE_OPTS_COMMON="-x lintNoamazonRelease --no-daemon --build-cache --parallel --stacktrace"
+          GRADLE_OPTS_COMMON="-x lintNoamazonRelease --no-daemon --build-cache --stacktrace"
           if [ "$MODE" = "arm64-v8a" ]; then
             sed -i "s/include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'/include 'arm64-v8a'/" build.gradle
             ./gradlew assembleNoamazonRelease $GRADLE_OPTS_COMMON
