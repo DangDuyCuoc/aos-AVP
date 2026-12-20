@@ -1744,8 +1744,22 @@ def patch_android_tv_unification(video_dir: Path):
     )
     mal.write_text(mal_text, encoding="utf-8")
 
-    # 3. MainActivity: TV remote MENU button toggles the Settings & Network drawer cleanly (onKeyDown + onKeyUp)
+    # 3. MainActivity: TV remote MENU button toggles Settings drawer + DPAD_DOWN from top tabs enters content
     ma = video_dir / "src/main/java/com/archos/mediacenter/video/browser/MainActivity.java"
+    replace_exact(
+        ma,
+        """        return super.dispatchKeyEvent(ev);
+    }""",
+        """        if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
+            View focused = getCurrentFocus();
+            if (focused != null && (focused == mP606TabMovies || focused == mP606TabClips)) {
+                if (focusP606Content()) return true;
+            }
+        }
+        return super.dispatchKeyEvent(ev);
+    }""",
+        "MainActivity dispatchKeyEvent DPAD_DOWN from top tabs",
+    )
     replace_exact(
         ma,
         """    @Override
@@ -1760,17 +1774,6 @@ def patch_android_tv_unification(video_dir: Path):
         return super.onKeyUp(keyCode, event);
     }""",
         """    @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-            View focused = getCurrentFocus();
-            if (focused != null && (focused == mP606TabMovies || focused == mP606TabClips)) {
-                if (focusP606Content()) return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             if (safeIsDrawerOpen()) {
