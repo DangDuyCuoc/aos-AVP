@@ -28,6 +28,7 @@
                 android:background="@color/p606_bg_surface"
                 android:minHeight="60dp"
                 android:paddingEnd="12dp"
+                android:touchscreenBlocksFocus="false"
                 app:contentInsetStart="16dp"
                 app:contentInsetStartWithNavigation="8dp"
                 app:titleTextAppearance="@style/ToolbarTitle">
@@ -83,6 +84,7 @@
                         android:background="@drawable/p606_tab_active_bg"
                         android:clickable="true"
                         android:focusable="true"
+                        android:nextFocusDown="@+id/content"
                         android:gravity="center"
                         android:paddingStart="18dp"
                         android:paddingEnd="18dp"
@@ -99,6 +101,7 @@
                         android:background="@drawable/p606_tab_inactive_bg"
                         android:clickable="true"
                         android:focusable="true"
+                        android:nextFocusDown="@+id/content"
                         android:gravity="center"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
@@ -137,6 +140,7 @@
             android:fitsSystemWindows="true"
             android:layout_gravity="end"
             android:background="@color/p606_bg_primary"
+            android:descendantFocusability="blocksDescendants"
             android:layout_height="match_parent"
             android:orientation="vertical" >
 

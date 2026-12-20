@@ -334,7 +334,14 @@ def patch_main_activity(video_dir: Path):
     private void setupP606TopTabs() {
         mP606TabMovies = findViewById(R.id.p606_tab_movies);
         mP606TabClips = findViewById(R.id.p606_tab_clips);
+        View.OnKeyListener downToContent = (v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
+                return focusP606Content();
+            }
+            return false;
+        };
         if (mP606TabMovies != null) {
+            mP606TabMovies.setOnKeyListener(downToContent);
             mP606TabMovies.setOnClickListener(v -> {
                 safeCloseDrawer();
                 Fragment cat = getSupportFragmentManager().findFragmentById(R.id.category);
@@ -345,6 +352,7 @@ def patch_main_activity(video_dir: Path):
             });
         }
         if (mP606TabClips != null) {
+            mP606TabClips.setOnKeyListener(downToContent);
             mP606TabClips.setOnClickListener(v -> {
                 safeCloseDrawer();
                 Fragment cat = getSupportFragmentManager().findFragmentById(R.id.category);
@@ -354,7 +362,45 @@ def patch_main_activity(video_dir: Path):
                 updateP606TabSelection(false);
             });
         }
+        if (mDrawerLayout != null) {
+            mDrawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
+                @Override
+                public void onDrawerOpened(View drawerView) {
+                    setP606DrawerFocusable(true);
+                    drawerView.post(drawerView::requestFocus);
+                }
+                @Override
+                public void onDrawerClosed(View drawerView) {
+                    setP606DrawerFocusable(false);
+                    focusP606Content();
+                }
+            });
+        }
+        setP606DrawerFocusable(false);
         updateP606TabSelection(true);
+    }
+
+    private void setP606DrawerFocusable(boolean focusable) {
+        View cat = findViewById(R.id.category_container);
+        if (cat instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) cat).setDescendantFocusability(
+                focusable ? android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+                          : android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+    }
+
+    public boolean focusP606Content() {
+        View content = findViewById(R.id.content);
+        if (content == null) return false;
+        View grid = content.findViewById(R.id.archos_grid_view);
+        if (grid != null && grid.getVisibility() == View.VISIBLE && grid.requestFocus()) {
+            return true;
+        }
+        View list = content.findViewById(R.id.archos_list_view);
+        if (list != null && list.getVisibility() == View.VISIBLE && list.requestFocus()) {
+            return true;
+        }
+        return content.requestFocus();
     }
 
     public void updateP606TabSelection(boolean moviesActive) {
@@ -370,11 +416,12 @@ def patch_main_activity(video_dir: Path):
         "MainActivity updateHomeIcon + P606 top tabs logic",
     )
 
-    # 7. Switch drawer gravity to END (slides from top-right gear button) + auto-focus drawer on TV D-pad
+    # 7. Switch drawer gravity to END (slides from top-right gear button) + strict D-pad focus lock/unlock
     replace_exact(
         ma,
         'mDrawerLayout.openDrawer(GravityCompat.START);',
-        'mDrawerLayout.openDrawer(GravityCompat.END);\n'
+        'setP606DrawerFocusable(true);\n'
+        '                mDrawerLayout.openDrawer(GravityCompat.END);\n'
         '                View p606Cat = findViewById(R.id.category_container);\n'
         '                if (p606Cat != null) p606Cat.post(p606Cat::requestFocus);',
         "MainActivity openDrawer GravityCompat.END + TV focus",
@@ -382,14 +429,29 @@ def patch_main_activity(video_dir: Path):
     replace_exact(
         ma,
         'mDrawerLayout.closeDrawer(GravityCompat.START);',
-        'mDrawerLayout.closeDrawer(GravityCompat.END);',
-        "MainActivity closeDrawer GravityCompat.END",
+        'mDrawerLayout.closeDrawer(GravityCompat.END);\n'
+        '                setP606DrawerFocusable(false);\n'
+        '                focusP606Content();',
+        "MainActivity closeDrawer GravityCompat.END + restore content focus",
     )
     replace_exact(
         ma,
         'return mDrawerLayout.isDrawerOpen(GravityCompat.START);',
         'return mDrawerLayout.isDrawerOpen(GravityCompat.END);',
         "MainActivity isDrawerOpen GravityCompat.END",
+    )
+
+    # 8. On app launch or return from Settings, keep closed drawer non-focusable and focus content list
+    replace_exact(
+        ma,
+        '        mKeepScreenOnHandler.post(mKeepScreenOnRunnable);',
+        '        mKeepScreenOnHandler.post(mKeepScreenOnRunnable);\n'
+        '        if (!safeIsDrawerOpen()) {\n'
+        '            setP606DrawerFocusable(false);\n'
+        '            View p606Content = findViewById(R.id.content);\n'
+        '            if (p606Content != null) p606Content.postDelayed(this::focusP606Content, 250);\n'
+        '        }',
+        "MainActivity onResume restore TV content focus",
     )
 
 
@@ -1675,6 +1737,72 @@ def patch_android_tv_unification(video_dir: Path):
     )
 
 
+def patch_smb_video_thumbnails(video_dir: Path):
+    """Auto-generate & cache real video frame thumbnails for unscraped SMB/local clips in Video Clip tab."""
+    tev = video_dir / "src/main/java/com/archos/mediacenter/video/browser/ThumbnailEngineVideo.java"
+    replace_exact(
+        tev,
+        """        return new VideoResult(scaledImage, videoRequest);
+\t}""",
+        """        // 4. P6-06 Cinema: Auto-extract & disk-cache a real video frame for unscraped SMB/local clips
+        if (scaledImage == null && videoFile != null) {
+            Bitmap frame = p606ExtractAndCacheVideoFrame(videoFile);
+            if (frame != null) {
+                scaledImage = BitmapUtils.scaleThumbnailCenterCrop(frame, mThumbnailWidth, mThumbnailHeight);
+            }
+        }
+
+        return new VideoResult(scaledImage, videoRequest);
+\t}
+
+    private Bitmap p606ExtractAndCacheVideoFrame(Uri videoUri) {
+        if (videoUri == null || mContext == null) return null;
+        String src = videoUri.toString();
+        if (src == null || src.isEmpty()) return null;
+        File cacheDir = new File(mContext.getCacheDir(), "p606_thumbs");
+        if (!cacheDir.exists()) cacheDir.mkdirs();
+        String key = Integer.toHexString(src.hashCode()) + "_" + Math.abs((long) src.length());
+        File cacheFile = new File(cacheDir, key + ".jpg");
+        if (cacheFile.exists() && cacheFile.length() > 100) {
+            Bitmap cached = BitmapFactory.decodeFile(cacheFile.getAbsolutePath());
+            if (cached != null) return cached;
+        }
+        com.archos.medialib.IMediaMetadataRetriever retriever = null;
+        try {
+            retriever = com.archos.medialib.MediaFactory.createMetadataRetriever(mContext);
+            if (retriever == null) return null;
+            if ("file".equalsIgnoreCase(videoUri.getScheme()) && videoUri.getPath() != null) {
+                retriever.setDataSource(videoUri.getPath());
+            } else {
+                retriever.setDataSource(src);
+            }
+            Bitmap frame = retriever.getFrameAtTime(5000000L, com.archos.medialib.IMediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            if (frame == null) {
+                frame = retriever.getFrameAtTime(-1L, com.archos.medialib.IMediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            }
+            if (frame != null) {
+                java.io.FileOutputStream fos = null;
+                try {
+                    fos = new java.io.FileOutputStream(cacheFile);
+                    frame.compress(Bitmap.CompressFormat.JPEG, 85, fos);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (fos != null) try { fos.close(); } catch (Throwable ignored2) {}
+                }
+                return frame;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (retriever != null) {
+                try { retriever.release(); } catch (Throwable ignored2) {}
+            }
+        }
+        return null;
+    }""",
+        "ThumbnailEngineVideo auto-extract SMB/local clip frame thumbnail",
+    )
+
+
 def main():
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <path_to_Video_module>", file=sys.stderr)
@@ -1705,6 +1833,7 @@ def main():
     patch_player_rotation_and_safe_guards(video_dir)
     patch_leanback_defaults(video_dir)
     patch_android_tv_unification(video_dir)
+    patch_smb_video_thumbnails(video_dir)
     verify(video_dir)
 
 
