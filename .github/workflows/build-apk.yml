@@ -4,16 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       apk_mode:
-        description: 'APK packaging mode (universal or split-abi)'
+        description: 'APK packaging mode (universal = all devices, arm64-v8a = fast phone test, split-abi = all ABIs split)'
         required: true
         default: 'universal'
         type: choice
         options:
           - universal
+          - arm64-v8a
           - split-abi
   push:
     branches:
       - nova
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -34,17 +39,21 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Setup Python & Pillow
+      - name: Setup Gradle cache (caches, wrapper & build-cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Pillow for icon generation
-        run: python3 -m pip install --upgrade pip pillow
 
-      - name: Install build packages & repo tool
+      - name: Install Pillow for icon generation
+        run: python3 -m pip install --no-input pillow
+
+      - name: Install repo tool
         run: |
-          sudo apt-get update || sudo apt-get update
-          sudo apt-get install -y nasm meson ninja-build maven build-essential wget curl unzip git pkg-config
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
           sudo chmod a+x /usr/local/bin/repo
           git config --global user.name "P6-06 Cinema CI"
@@ -61,13 +70,13 @@ jobs:
           mkdir -p nova
           cd nova
           repo init -u https://github.com/nova-video-player/aos-AVP -b nova -m v6_6.xml --depth=1
-          repo sync -j 4 --no-tags --no-clone-bundle
+          repo sync -j 8 --no-tags --no-clone-bundle --current-branch
 
       - name: Apply P6-06 Cinema customizations & verify resources
         run: |
           python3 "$GITHUB_WORKSPACE/p606-cinema/scripts/apply_p606_cinema.py" "$GITHUB_WORKSPACE/nova/Video"
 
-      - name: Configure APK signing (ephemeral CI keystore if no secret provided)
+      - name: Configure APK signing (repository release keystore or ephemeral fallback)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -105,10 +114,14 @@ jobs:
           cd "$GITHUB_WORKSPACE/nova/Video"
           chmod +x gradlew
           MODE="${{ inputs.apk_mode || 'universal' }}"
-          if [ "$MODE" = "split-abi" ]; then
-            ./gradlew assembleNoamazonRelease -x lintNoamazonRelease --no-daemon --stacktrace
+          GRADLE_OPTS_COMMON="-x lintNoamazonRelease --no-daemon --build-cache --parallel --stacktrace"
+          if [ "$MODE" = "arm64-v8a" ]; then
+            sed -i "s/include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'/include 'arm64-v8a'/" build.gradle
+            ./gradlew assembleNoamazonRelease $GRADLE_OPTS_COMMON
+          elif [ "$MODE" = "split-abi" ]; then
+            ./gradlew assembleNoamazonRelease $GRADLE_OPTS_COMMON
           else
-            ./gradlew -Puniversal assembleNoamazonRelease -x lintNoamazonRelease --no-daemon --stacktrace
+            ./gradlew -Puniversal assembleNoamazonRelease $GRADLE_OPTS_COMMON
           fi
 
       - name: Inspect built APK (package, label, icon)
