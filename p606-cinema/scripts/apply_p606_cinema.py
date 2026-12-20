@@ -805,6 +805,7 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         mAdapterByVideoObjects = (AdapterByVideoObjectsInterface) mBrowserAdapter;
     }""",
         """    private static final java.util.concurrent.ExecutorService P606_TAG_EXECUTOR = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.ExecutorService P606_META_EXECUTOR = java.util.concurrent.Executors.newSingleThreadExecutor();
     private com.archos.mediacenter.video.browser.adapters.object.Video mP606PreviewVideo;
 
     @Override
@@ -1108,6 +1109,68 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
                         }
                         if (tmdbCard != null && hasTmdb) {
                             tmdbCard.setVisibility(View.VISIBLE);
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            });
+
+            // Retrieve full file VideoMetadata (video codec, resolution, bitrate, fps, MediaCodec decoder, audio & subtitle tracks)
+            P606_META_EXECUTOR.execute(() -> {
+                try {
+                    if (mP606PreviewVideo != video) return;
+                    com.archos.mediacenter.video.utils.VideoMetadata vm = video.getMetadata();
+                    if (vm == null || (vm.getVideoTrack() == null && vm.getAudioTrackNb() == 0)) {
+                        vm = com.archos.mediacenter.video.info.VideoInfoCommonClass.retrieveMetadata(video, appCtx);
+                        if (vm != null) {
+                            video.setMetadata(vm);
+                        }
+                    }
+                    if (vm == null || mP606PreviewVideo != video) return;
+
+                    final String vTrack = (vm.getVideoTrack() != null)
+                            ? com.archos.mediacenter.video.info.VideoInfoCommonClass.getVideoTrackString(vm, appCtx.getResources()) : null;
+                    final String decStr = com.archos.mediacenter.video.info.VideoInfoCommonClass.getDecoder(
+                            vm, appCtx.getResources(), com.archos.medialib.IMediaPlayer.TYPE_AVOS);
+                    final CharSequence aTrack = (vm.getAudioTrackNb() > 0)
+                            ? com.archos.mediacenter.video.info.VideoInfoCommonClass.getAudioTrackString(vm, appCtx.getResources(), appCtx) : null;
+
+                    StringBuilder subSb = new StringBuilder();
+                    if (vm.getSubtitleTrackNb() > 0) {
+                        for (int i = 0; i < vm.getSubtitleTrackNb(); i++) {
+                            com.archos.mediacenter.video.utils.VideoMetadata.SubtitleTrack st = vm.getSubtitleTrack(i);
+                            if (st != null) {
+                                if (subSb.length() > 0) subSb.append("\\n");
+                                subSb.append(i + 1).append(": ").append(st.name != null && !st.name.isEmpty() ? st.name : "Subtitle");
+                            }
+                        }
+                    }
+                    final String subsText = subSb.toString();
+                    final long retrievedSize = vm.getFileSize();
+
+                    android.app.Activity act = getActivity();
+                    if (act == null || act.isFinishing()) return;
+                    act.runOnUiThread(() -> {
+                        if (mP606PreviewVideo != video || mRootView == null) return;
+                        if (fileVideoTrackView != null && vTrack != null && !vTrack.trim().isEmpty()) {
+                            String fullV = "🎬  " + vTrack.trim();
+                            if (decStr != null && !decStr.trim().isEmpty()) {
+                                fullV = fullV + "\\n      " + decStr.trim();
+                            }
+                            fileVideoTrackView.setText(fullV);
+                            fileVideoTrackView.setVisibility(View.VISIBLE);
+                        }
+                        if (fileAudioTrackView != null && aTrack != null && aTrack.length() > 0) {
+                            fileAudioTrackView.setText("🔊  " + aTrack.toString().trim());
+                            fileAudioTrackView.setVisibility(View.VISIBLE);
+                        }
+                        if (subsListView != null && !subsText.isEmpty()) {
+                            subsListView.setText(subsText);
+                        }
+                        if (fileSizeDurView != null && retrievedSize > 0 && video.getSize() <= 0 && mContext != null) {
+                            String cur = fileSizeDurView.getText() != null ? fileSizeDurView.getText().toString() : "";
+                            String sz = android.text.format.Formatter.formatFileSize(mContext, retrievedSize);
+                            fileSizeDurView.setText(cur.isEmpty() ? sz : (cur + "      " + sz));
+                            fileSizeDurView.setVisibility(View.VISIBLE);
                         }
                     });
                 } catch (Throwable ignored) {}
