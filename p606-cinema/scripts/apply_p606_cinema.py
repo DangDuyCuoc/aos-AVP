@@ -334,32 +334,36 @@ def patch_main_activity(video_dir: Path):
     private void setupP606TopTabs() {
         mP606TabMovies = findViewById(R.id.p606_tab_movies);
         mP606TabClips = findViewById(R.id.p606_tab_clips);
-        View.OnKeyListener downToContent = (v, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
-                return focusP606Content();
-            }
-            return false;
-        };
         if (mP606TabMovies != null) {
-            mP606TabMovies.setOnKeyListener(downToContent);
             mP606TabMovies.setOnClickListener(v -> {
-                safeCloseDrawer();
+                if (safeIsDrawerOpen()) safeCloseDrawer();
                 Fragment cat = getSupportFragmentManager().findFragmentById(R.id.category);
                 if (cat instanceof BrowserCategoryVideo) {
                     ((BrowserCategoryVideo) cat).goToMovies();
                 }
                 updateP606TabSelection(true);
+                v.post(() -> {
+                    if (!isFinishing()) {
+                        if (!focusP606Content()) v.requestFocus();
+                    }
+                });
             });
         }
         if (mP606TabClips != null) {
-            mP606TabClips.setOnKeyListener(downToContent);
             mP606TabClips.setOnClickListener(v -> {
-                safeCloseDrawer();
+                if (safeIsDrawerOpen()) safeCloseDrawer();
                 Fragment cat = getSupportFragmentManager().findFragmentById(R.id.category);
                 if (cat instanceof BrowserCategoryVideo) {
                     ((BrowserCategoryVideo) cat).goToNonScraped();
                 }
                 updateP606TabSelection(false);
+                // Keep focus on Video Clip while fragment loads, then move cleanly to content if available
+                v.requestFocus();
+                v.postDelayed(() -> {
+                    if (!isFinishing() && mP606TabClips != null) {
+                        if (!focusP606Content()) mP606TabClips.requestFocus();
+                    }
+                }, 220);
             });
         }
         if (mDrawerLayout != null) {
@@ -393,14 +397,62 @@ def patch_main_activity(video_dir: Path):
         View content = findViewById(R.id.content);
         if (content == null) return false;
         View grid = content.findViewById(R.id.archos_grid_view);
-        if (grid != null && grid.getVisibility() == View.VISIBLE && grid.requestFocus()) {
-            return true;
+        if (grid instanceof android.widget.AbsListView && grid.getVisibility() == View.VISIBLE) {
+            android.widget.AbsListView lv = (android.widget.AbsListView) grid;
+            if (lv.getCount() > 0) {
+                lv.requestFocus();
+                if (lv.getSelectedItemPosition() == android.widget.AdapterView.INVALID_POSITION) {
+                    lv.setSelection(0);
+                }
+                return true;
+            }
         }
         View list = content.findViewById(R.id.archos_list_view);
-        if (list != null && list.getVisibility() == View.VISIBLE && list.requestFocus()) {
-            return true;
+        if (list instanceof android.widget.AbsListView && list.getVisibility() == View.VISIBLE) {
+            android.widget.AbsListView lv = (android.widget.AbsListView) list;
+            if (lv.getCount() > 0) {
+                lv.requestFocus();
+                if (lv.getSelectedItemPosition() == android.widget.AdapterView.INVALID_POSITION) {
+                    lv.setSelection(0);
+                }
+                return true;
+            }
         }
-        return content.requestFocus();
+        if (content instanceof android.view.ViewGroup) {
+            return p606FocusFirstInGroup((android.view.ViewGroup) content);
+        }
+        return false;
+    }
+
+    private boolean p606FocusFirstInGroup(android.view.ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE) continue;
+            if (child instanceof androidx.recyclerview.widget.RecyclerView) {
+                androidx.recyclerview.widget.RecyclerView rv = (androidx.recyclerview.widget.RecyclerView) child;
+                for (int j = 0; j < rv.getChildCount(); j++) {
+                    View item = rv.getChildAt(j);
+                    if (item != null && item.isFocusable() && item.requestFocus()) return true;
+                }
+                if (rv.requestFocus()) return true;
+            }
+            if (child instanceof android.widget.AbsListView) {
+                android.widget.AbsListView lv = (android.widget.AbsListView) child;
+                if (lv.getCount() > 0) {
+                    lv.requestFocus();
+                    if (lv.getSelectedItemPosition() == android.widget.AdapterView.INVALID_POSITION) {
+                        lv.setSelection(0);
+                    }
+                    return true;
+                }
+            }
+            if (child instanceof android.view.ViewGroup) {
+                if (p606FocusFirstInGroup((android.view.ViewGroup) child)) return true;
+            } else if (child.isFocusable() && child.requestFocus()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void updateP606TabSelection(boolean moviesActive) {
@@ -1708,6 +1760,17 @@ def patch_android_tv_unification(video_dir: Path):
         return super.onKeyUp(keyCode, event);
     }""",
         """    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
+            View focused = getCurrentFocus();
+            if (focused != null && (focused == mP606TabMovies || focused == mP606TabClips)) {
+                if (focusP606Content()) return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             if (safeIsDrawerOpen()) {

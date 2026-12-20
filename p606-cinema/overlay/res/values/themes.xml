@@ -22,6 +22,7 @@
         <item name="toolbarNavigationButtonStyle">@style/P606ToolbarNavButton</item>
         <item name="selectableItemBackground">@drawable/p606_focus_item_bg</item>
         <item name="android:selectableItemBackground">@drawable/p606_focus_item_bg</item>
+        <item name="android:listSelector">@drawable/p606_focus_item_bg</item>
     </style>
 
     <style name="Widget.Material.ActionBar.Archos" parent="Widget.AppCompat.ActionBar">
@@ -68,6 +69,7 @@
         <item name="toolbarNavigationButtonStyle">@style/P606ToolbarNavButton</item>
         <item name="selectableItemBackground">@drawable/p606_focus_item_bg</item>
         <item name="android:selectableItemBackground">@drawable/p606_focus_item_bg</item>
+        <item name="android:listSelector">@drawable/p606_focus_item_bg</item>
         <item name="android:navigationBarColor">@color/p606_bg_primary</item>
         <item name="alertDialogTheme">@style/Theme.AlertDialog</item>
     </style>
@@ -114,6 +116,8 @@
         <item name="colorAccent">@color/p606_gold_bright</item>
         <item name="android:textColorPrimary">@color/p606_text_primary</item>
         <item name="android:textColorSecondary">@color/p606_text_secondary</item>
+        <item name="android:listSelector">@drawable/p606_focus_item_bg</item>
+        <item name="selectableItemBackground">@drawable/p606_focus_item_bg</item>
     </style>
 
     <style name="Theme.AlertDialog.Black" parent="Theme.AlertDialog" />
