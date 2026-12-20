@@ -41,6 +41,12 @@ def copy_overlay(overlay_res: Path, target_res: Path):
             p.unlink()
             print(f"[P6-06] Removed legacy raster background: {p.relative_to(target_res)}")
 
+    # Remove legacy w820dp dual-pane browser_main_video.xml so Android TV uses unified top-tabs + gear DrawerLayout
+    legacy_w820 = target_res / "layout-w820dp" / "browser_main_video.xml"
+    if legacy_w820.exists():
+        legacy_w820.unlink()
+        print("[P6-06] Removed legacy layout-w820dp/browser_main_video.xml for unified TV Drawer & top tabs")
+
     for src in overlay_res.rglob("*"):
         if src.is_file():
             rel = src.relative_to(overlay_res)
