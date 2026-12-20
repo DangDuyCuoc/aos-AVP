@@ -821,19 +821,32 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         if (previewPanel == null) return;
         previewPanel.setVisibility(View.VISIBLE);
 
-        View previewContent = mRootView.findViewById(R.id.p606_preview_content);
-        if (previewContent != null) {
-            previewContent.setOnClickListener(v -> {
-                if (mP606PreviewVideo != null) {
-                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
-                }
-            });
-        }
+        // Play ONLY when tapping Hero Poster or Xem Phim button (text cards stay free for long-press copy)
         ImageView posterView = mRootView.findViewById(R.id.p606_preview_poster);
         if (posterView != null) {
             posterView.setOnClickListener(v -> {
                 if (mP606PreviewVideo != null) {
                     startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                }
+            });
+        }
+        View playHint = mRootView.findViewById(R.id.p606_preview_play_hint);
+        if (playHint != null) {
+            playHint.setOnClickListener(v -> {
+                if (mP606PreviewVideo != null) {
+                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                }
+            });
+        }
+        View getSubsBtn = mRootView.findViewById(R.id.p606_btn_get_subs);
+        if (getSubsBtn != null) {
+            getSubsBtn.setOnClickListener(v -> {
+                if (mP606PreviewVideo != null && getActivity() != null) {
+                    Intent subIntent = new Intent(Intent.ACTION_MAIN);
+                    subIntent.setClass(mContext, SubtitlesDownloaderActivity2.class);
+                    subIntent.putExtra(SubtitlesDownloaderActivity2.FILE_URL, mP606PreviewVideo.getFilePath());
+                    subIntent.putExtra(SubtitlesDownloaderActivity2.FILE_NAME, mP606PreviewVideo.getName());
+                    getActivity().startActivity(subIntent);
                 }
             });
         }
@@ -847,15 +860,6 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
 
                 @Override
                 public void onNothingSelected(AdapterView<?> parent) {}
-            });
-        }
-
-        View playHint = mRootView.findViewById(R.id.p606_preview_play_hint);
-        if (playHint != null) {
-            playHint.setOnClickListener(v -> {
-                if (mP606PreviewVideo != null) {
-                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
-                }
             });
         }
 
@@ -875,35 +879,65 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         Video video = (Video) obj;
         mP606PreviewVideo = video;
 
+        // Scroll right panel back to top when switching movie
+        View scrollView = mRootView.findViewById(R.id.p606_preview_panel);
+        if (scrollView instanceof android.widget.ScrollView) {
+            ((android.widget.ScrollView) scrollView).scrollTo(0, 0);
+        }
+
         ImageView posterView = mRootView.findViewById(R.id.p606_preview_poster);
         TextView titleView = mRootView.findViewById(R.id.p606_preview_title);
         TextView metaView = mRootView.findViewById(R.id.p606_preview_meta);
+        TextView ratingBadge = mRootView.findViewById(R.id.p606_preview_rating_badge);
         TextView plotView = mRootView.findViewById(R.id.p606_preview_plot);
+        TextView genresView = mRootView.findViewById(R.id.p606_preview_genres);
         View subIcon = mRootView.findViewById(R.id.p606_preview_sub_icon);
         View netIcon = mRootView.findViewById(R.id.p606_preview_net_icon);
         View bmIcon = mRootView.findViewById(R.id.p606_preview_bm_icon);
 
+        // Card 2: File Info views
+        TextView fileNameView = mRootView.findViewById(R.id.p606_file_name);
+        TextView filePathView = mRootView.findViewById(R.id.p606_file_path);
+        TextView fileSizeDurView = mRootView.findViewById(R.id.p606_file_size_dur);
+        TextView fileVideoTrackView = mRootView.findViewById(R.id.p606_file_video_track);
+        TextView fileAudioTrackView = mRootView.findViewById(R.id.p606_file_audio_track);
+
+        // Card 3: Subtitles view
+        TextView subsListView = mRootView.findViewById(R.id.p606_subtitles_list);
+
+        // Card 4: TMDB / Cast views
+        View tmdbCard = mRootView.findViewById(R.id.p606_card_tmdb);
+        TextView directorView = mRootView.findViewById(R.id.p606_tmdb_director);
+        TextView writerView = mRootView.findViewById(R.id.p606_tmdb_writer);
+        TextView studioView = mRootView.findViewById(R.id.p606_tmdb_studio);
+        View castLabel = mRootView.findViewById(R.id.p606_tmdb_cast_label);
+        TextView castView = mRootView.findViewById(R.id.p606_tmdb_cast);
+
+        // --- Card 1: Overview ---
         if (titleView != null) {
             titleView.setText(video.getName() != null ? video.getName() : "");
         }
-
+        String durFormatted = "";
+        int durMs = video.getDurationMs();
+        if (durMs > 0) {
+            int totalMins = durMs / 60000;
+            int hrs = totalMins / 60;
+            int mins = totalMins % 60;
+            durFormatted = hrs > 0 ? String.format(java.util.Locale.US, "%dh%02d'", hrs, mins) : (totalMins + " phút");
+        }
         if (metaView != null) {
             StringBuilder meta = new StringBuilder();
             if (video instanceof Movie) {
                 Movie m = (Movie) video;
                 if (m.getYear() > 0) meta.append(m.getYear());
-                if (m.getRating() > 0f) {
-                    if (meta.length() > 0) meta.append("  •  ");
-                    meta.append(String.format(java.util.Locale.US, "★ %.1f", m.getRating()));
-                }
             }
-            int durMs = video.getDurationMs();
-            if (durMs > 0) {
-                int mins = durMs / 60000;
-                if (mins > 0) {
-                    if (meta.length() > 0) meta.append("  •  ");
-                    meta.append(mins).append(" phút");
-                }
+            if (!durFormatted.isEmpty()) {
+                if (meta.length() > 0) meta.append("  •  ");
+                meta.append(durFormatted);
+            }
+            if (video instanceof Movie && ((Movie) video).getRating() > 0f) {
+                if (meta.length() > 0) meta.append("  •  ");
+                meta.append(String.format(java.util.Locale.US, "★ %.1f", ((Movie) video).getRating()));
             }
             if (meta.length() > 0) {
                 metaView.setText(meta.toString());
@@ -912,97 +946,168 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
                 metaView.setVisibility(View.GONE);
             }
         }
-
-        if (subIcon != null) {
-            subIcon.setVisibility(video.hasSubs() ? View.VISIBLE : View.GONE);
-        }
-        if (netIcon != null) {
-            netIcon.setVisibility(!video.isLocalFile() ? View.VISIBLE : View.GONE);
-        }
-        if (bmIcon != null) {
-            bmIcon.setVisibility(video.getResumeMs() > 0 ? View.VISIBLE : View.GONE);
-        }
-
-        TextView genresView = mRootView.findViewById(R.id.p606_preview_genres);
-        TextView creditsView = mRootView.findViewById(R.id.p606_preview_credits);
-        TextView techView = mRootView.findViewById(R.id.p606_preview_tech);
+        if (ratingBadge != null) ratingBadge.setVisibility(View.GONE);
+        if (subIcon != null) subIcon.setVisibility(video.hasSubs() ? View.VISIBLE : View.GONE);
+        if (netIcon != null) netIcon.setVisibility(!video.isLocalFile() ? View.VISIBLE : View.GONE);
+        if (bmIcon != null) bmIcon.setVisibility(video.getResumeMs() > 0 ? View.VISIBLE : View.GONE);
         if (genresView != null) genresView.setVisibility(View.GONE);
-        if (creditsView != null) creditsView.setVisibility(View.GONE);
-
-        if (techView != null) {
-            StringBuilder tech = new StringBuilder();
-            String vFmt = video.getCalculatedVideoFormat();
-            String aFmt = video.getCalculatedBestAudioFormat();
-            if (vFmt != null && !vFmt.trim().isEmpty()) tech.append("Video: ").append(vFmt.trim());
-            if (aFmt != null && !aFmt.trim().isEmpty()) {
-                if (tech.length() > 0) tech.append("  •  ");
-                tech.append("Âm thanh: ").append(aFmt.trim());
-            }
-            if (tech.length() > 0) tech.append("\\n");
-            tech.append("Phụ đề: ").append(video.hasSubs() ? "Có sẵn" : "Chưa có");
-            long sizeBytes = video.getSize();
-            if (sizeBytes > 0) {
-                tech.append("  •  Dung lượng: ").append(android.text.format.Formatter.formatFileSize(mContext, sizeBytes));
-            }
-            String fname = video.getFileNameWithExtension();
-            if (fname != null && !fname.trim().isEmpty()) {
-                tech.append("\\nTệp: ").append(fname.trim());
-            }
-            techView.setText(tech.toString());
-            techView.setVisibility(View.VISIBLE);
-        }
 
         if (plotView != null) {
             String plot = video.getDescriptionBody();
-            if (plot != null && !plot.trim().isEmpty()) {
-                plotView.setText(plot.trim());
+            plotView.setText((plot != null && !plot.trim().isEmpty()) ? plot.trim() : getString(R.string.p606_preview_empty));
+        }
+
+        // --- Card 2: File Info (immediate fields) ---
+        if (fileNameView != null) {
+            String fname = video.getFileNameWithExtension();
+            fileNameView.setText(fname != null ? fname : (video.getName() != null ? video.getName() : ""));
+        }
+        if (filePathView != null) {
+            String fpath = video.getFilePath();
+            if (fpath != null && !fpath.trim().isEmpty()) {
+                int lastSlash = fpath.lastIndexOf('/');
+                filePathView.setText(lastSlash > 0 ? fpath.substring(0, lastSlash) : fpath);
+                filePathView.setVisibility(View.VISIBLE);
             } else {
-                plotView.setText(R.string.p606_preview_empty);
+                filePathView.setVisibility(View.GONE);
+            }
+        }
+        if (fileSizeDurView != null) {
+            StringBuilder sd = new StringBuilder();
+            if (!durFormatted.isEmpty()) sd.append(durFormatted);
+            if (video.getSize() > 0 && mContext != null) {
+                if (sd.length() > 0) sd.append("      ");
+                sd.append(android.text.format.Formatter.formatFileSize(mContext, video.getSize()));
+            }
+            if (sd.length() > 0) {
+                fileSizeDurView.setText(sd.toString());
+                fileSizeDurView.setVisibility(View.VISIBLE);
+            } else {
+                fileSizeDurView.setVisibility(View.GONE);
+            }
+        }
+        if (fileVideoTrackView != null) {
+            String vFmt = video.getCalculatedVideoFormat();
+            if (vFmt != null && !vFmt.trim().isEmpty()) {
+                fileVideoTrackView.setText("🎬  " + vFmt.trim());
+                fileVideoTrackView.setVisibility(View.VISIBLE);
+            } else {
+                fileVideoTrackView.setVisibility(View.GONE);
+            }
+        }
+        if (fileAudioTrackView != null) {
+            String aFmt = video.getCalculatedBestAudioFormat();
+            if (aFmt != null && !aFmt.trim().isEmpty()) {
+                fileAudioTrackView.setText("🔊  " + aFmt.trim());
+                fileAudioTrackView.setVisibility(View.VISIBLE);
+            } else {
+                fileAudioTrackView.setVisibility(View.GONE);
             }
         }
 
-        // Load full scraper tags (genres, full plot, director, writer, cast) asynchronously like VideoInfoActivity
+        // --- Card 3: Subtitles (immediate state, enriched async if metadata tracks exist) ---
+        if (subsListView != null) {
+            subsListView.setText(video.hasSubs() ? "Có sẵn phụ đề" : "Chưa có phụ đề");
+        }
+
+        // --- Card 4: Reset before async load ---
+        if (tmdbCard != null) tmdbCard.setVisibility(View.GONE);
+        if (directorView != null) directorView.setVisibility(View.GONE);
+        if (writerView != null) writerView.setVisibility(View.GONE);
+        if (studioView != null) studioView.setVisibility(View.GONE);
+        if (castLabel != null) castLabel.setVisibility(View.GONE);
+        if (castView != null) castView.setVisibility(View.GONE);
+
+        // --- Async full tags + VideoMetadata tracks (matches original VideoInfoActivity) ---
         final android.content.Context appCtx = mContext != null ? mContext.getApplicationContext() : null;
         if (appCtx != null) {
             P606_TAG_EXECUTOR.execute(() -> {
                 try {
                     com.archos.mediascraper.BaseTags tags = video.getFullScraperTags(appCtx);
-                    if (tags == null) return;
-                    final String fullPlot = tags.getPlot();
+                    com.archos.mediacenter.video.utils.VideoMetadata vm = video.getMetadata();
+
+                    final String fullPlot = tags != null ? tags.getPlot() : null;
                     final String genres = (tags instanceof com.archos.mediascraper.VideoTags)
                             ? ((com.archos.mediascraper.VideoTags) tags).getGenresFormatted(appCtx) : null;
-                    final String director = tags.getDirectorsFormatted();
-                    final String writer = tags.getWritersFormatted();
-                    final String actors = tags.getActorsFormatted();
+                    final String contentRating = tags != null ? tags.getContentRating() : null;
+                    final String director = tags != null ? tags.getDirectorsFormatted() : null;
+                    final String writer = tags != null ? tags.getWritersFormatted() : null;
+                    String studioTmp = null;
+                    if (tags instanceof com.archos.mediascraper.MovieTags) {
+                        studioTmp = ((com.archos.mediascraper.MovieTags) tags).getStudiosFormatted();
+                    } else if (tags instanceof com.archos.mediascraper.EpisodeTags && ((com.archos.mediascraper.EpisodeTags) tags).getShowTags() != null) {
+                        studioTmp = ((com.archos.mediascraper.EpisodeTags) tags).getShowTags().getStudiosFormatted();
+                    }
+                    final String studio = studioTmp;
+                    final CharSequence castSpannable = tags != null ? tags.getSpannableActorsFormatted(0xFFF5F5F5) : null;
+
+                    final String videoTrackStr = (vm != null && vm.getVideoTrack() != null)
+                            ? com.archos.mediacenter.video.info.VideoInfoCommonClass.getVideoTrackString(vm, appCtx.getResources()) : null;
+                    final CharSequence audioTrackStr = (vm != null && vm.getAudioTrackNb() > 0)
+                            ? com.archos.mediacenter.video.info.VideoInfoCommonClass.getAudioTrackString(vm, appCtx.getResources(), appCtx) : null;
+                    StringBuilder subTracksSb = new StringBuilder();
+                    if (vm != null && vm.getSubtitleTrackNb() > 0) {
+                        for (int i = 0; i < vm.getSubtitleTrackNb(); i++) {
+                            com.archos.mediacenter.video.utils.VideoMetadata.SubtitleTrack st = vm.getSubtitleTrack(i);
+                            if (st != null) {
+                                if (subTracksSb.length() > 0) subTracksSb.append("\\n");
+                                subTracksSb.append(i + 1).append(": ").append(st.name != null && !st.name.isEmpty() ? st.name : "Subtitle");
+                            }
+                        }
+                    }
+                    final String subTracksText = subTracksSb.toString();
 
                     android.app.Activity act = getActivity();
                     if (act == null || act.isFinishing()) return;
                     act.runOnUiThread(() -> {
                         if (mP606PreviewVideo != video || mRootView == null) return;
-                        if (genresView != null && genres != null && !genres.trim().isEmpty()) {
-                            genresView.setText("Thể loại: " + genres.trim());
-                            genresView.setVisibility(View.VISIBLE);
+                        if (ratingBadge != null && contentRating != null && !contentRating.trim().isEmpty()) {
+                            ratingBadge.setText(contentRating.trim());
+                            ratingBadge.setVisibility(View.VISIBLE);
                         }
                         if (plotView != null && fullPlot != null && !fullPlot.trim().isEmpty()) {
                             plotView.setText(fullPlot.trim());
                         }
-                        if (creditsView != null) {
-                            StringBuilder cr = new StringBuilder();
-                            if (director != null && !director.trim().isEmpty()) {
-                                cr.append("Đạo diễn: ").append(director.trim());
-                            }
-                            if (writer != null && !writer.trim().isEmpty()) {
-                                if (cr.length() > 0) cr.append("\\n");
-                                cr.append("Biên kịch: ").append(writer.trim());
-                            }
-                            if (actors != null && !actors.trim().isEmpty()) {
-                                if (cr.length() > 0) cr.append("\\n");
-                                cr.append("Diễn viên: ").append(actors.trim());
-                            }
-                            if (cr.length() > 0) {
-                                creditsView.setText(cr.toString());
-                                creditsView.setVisibility(View.VISIBLE);
-                            }
+                        if (genresView != null && genres != null && !genres.trim().isEmpty()) {
+                            genresView.setText(genres.trim());
+                            genresView.setVisibility(View.VISIBLE);
+                        }
+                        if (fileVideoTrackView != null && videoTrackStr != null && !videoTrackStr.trim().isEmpty()) {
+                            fileVideoTrackView.setText("🎬  " + videoTrackStr.trim());
+                            fileVideoTrackView.setVisibility(View.VISIBLE);
+                        }
+                        if (fileAudioTrackView != null && audioTrackStr != null && audioTrackStr.length() > 0) {
+                            fileAudioTrackView.setText("🔊  " + audioTrackStr.toString().trim());
+                            fileAudioTrackView.setVisibility(View.VISIBLE);
+                        }
+                        if (subsListView != null && !subTracksText.isEmpty()) {
+                            subsListView.setText(subTracksText);
+                        }
+
+                        boolean hasTmdb = false;
+                        if (directorView != null && director != null && !director.trim().isEmpty()) {
+                            directorView.setText("Đạo diễn:  " + director.trim());
+                            directorView.setVisibility(View.VISIBLE);
+                            hasTmdb = true;
+                        }
+                        if (writerView != null && writer != null && !writer.trim().isEmpty()) {
+                            writerView.setText("Biên kịch:  " + writer.trim());
+                            writerView.setVisibility(View.VISIBLE);
+                            hasTmdb = true;
+                        }
+                        if (studioView != null && studio != null && !studio.trim().isEmpty()) {
+                            studioView.setText("Xưởng phim:  " + studio.trim());
+                            studioView.setVisibility(View.VISIBLE);
+                            hasTmdb = true;
+                        }
+                        if (castView != null && castSpannable != null && castSpannable.length() > 0) {
+                            if (castLabel != null) castLabel.setVisibility(View.VISIBLE);
+                            castView.setText(castSpannable);
+                            castView.setVisibility(View.VISIBLE);
+                            hasTmdb = true;
+                        }
+                        if (tmdbCard != null && hasTmdb) {
+                            tmdbCard.setVisibility(View.VISIBLE);
                         }
                     });
                 } catch (Throwable ignored) {}
