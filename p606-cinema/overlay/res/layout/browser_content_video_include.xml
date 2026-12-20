@@ -33,6 +33,7 @@
         style="@style/ArchosGridView"
         android:layout_below="@id/connection_button"
         android:layout_alignWithParentIfMissing="true"
+        android:listSelector="@drawable/p606_poster_selector"
         android:drawSelectorOnTop="true"
         android:visibility="gone" />
 
@@ -54,7 +55,8 @@
             android:clipToPadding="false"
             android:choiceMode="singleChoice"
             android:cacheColorHint="#00000000"
-            android:drawSelectorOnTop="false"
+            android:listSelector="@drawable/p606_poster_selector"
+            android:drawSelectorOnTop="true"
             android:scrollbars="none"
             android:divider="@null"
             android:dividerHeight="6dp" />

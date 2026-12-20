@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV / 16:9 Widescreen Top Bar: [Icon] RẠP PHIM CỦA CHÚ CUỘI | [P6-06 Cinema] [Video Clip] ... [ViewMode] [Gear] -->
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    tools:ignore="InconsistentLayout" >
+
+    <com.archos.mediacenter.video.browser.BrowserLayout
+        android:id="@+id/drawer_layout"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:fitsSystemWindows="true">
+
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <androidx.appcompat.widget.Toolbar
+                android:id="@+id/main_toolbar"
+                android:layout_alignParentTop="true"
+                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:background="@color/p606_bg_surface"
+                android:minHeight="60dp"
+                android:paddingEnd="12dp"
+                app:contentInsetStart="16dp"
+                app:contentInsetStartWithNavigation="8dp"
+                app:titleTextAppearance="@style/ToolbarTitle">
+
+                <LinearLayout
+                    android:id="@+id/p606_top_tabs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <!-- TV Cinema Brand Header: App Icon + RẠP PHIM CỦA CHÚ CUỘI -->
+                    <LinearLayout
+                        android:id="@+id/p606_tv_brand"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:focusable="false"
+                        android:clickable="false">
+
+                        <ImageView
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:src="@mipmap/ic_launcher"
+                            android:scaleType="fitCenter"
+                            android:contentDescription="@null" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:text="@string/p606_tv_brand_title"
+                            android:textColor="@color/p606_gold_bright"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:letterSpacing="0.06"
+                            android:singleLine="true" />
+
+                        <View
+                            android:layout_width="1.5dp"
+                            android:layout_height="24dp"
+                            android:layout_marginStart="16dp"
+                            android:layout_marginEnd="16dp"
+                            android:background="#55D4AF37" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/p606_tab_movies"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:background="@drawable/p606_tab_active_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="18dp"
+                        android:text="@string/p606_tab_movies"
+                        android:textColor="@color/p606_gold_bright"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/p606_tab_clips"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/p606_tab_inactive_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp"
+                        android:text="@string/p606_tab_clips"
+                        android:textColor="@color/p606_text_secondary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </androidx.appcompat.widget.Toolbar>
+
+            <androidx.fragment.app.FragmentContainerView
+                android:id="@+id/content"
+                android:layout_below="@+id/main_toolbar"
+                android:layout_alignParentBottom="true"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <ImageView
+                android:id="@+id/private_mode_indicator"
+                android:layout_width="@dimen/private_mode_indicator_size"
+                android:layout_height="@dimen/private_mode_indicator_size"
+                android:layout_alignParentBottom="true"
+                android:layout_alignParentEnd="true"
+                android:layout_margin="@dimen/private_mode_indicator_margin"
+                android:src="@drawable/ic_incognito"
+                android:visibility="gone"
+                android:alpha="0.6"
+                android:importantForAccessibility="no"
+                android:contentDescription="@null" />
+        </RelativeLayout>
+
+        <!-- Unified Settings & Network Drawer opened from top-right gear icon or TV MENU key -->
+        <LinearLayout
+            android:layout_width="320dp"
+            android:id="@+id/category_container"
+            android:fitsSystemWindows="true"
+            android:layout_gravity="end"
+            android:background="@color/p606_bg_primary"
+            android:layout_height="match_parent"
+            android:orientation="vertical" >
+
+            <androidx.fragment.app.FragmentContainerView
+                android:id="@+id/category"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:name="com.archos.mediacenter.video.browser.BrowserCategoryVideo" />
+
+            <ViewStub
+                android:id="@+id/global_resume_stub"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/global_resume_video_height"
+                android:layout="@layout/browser_resume_video" />
+        </LinearLayout>
+
+    </com.archos.mediacenter.video.browser.BrowserLayout>
+</FrameLayout>

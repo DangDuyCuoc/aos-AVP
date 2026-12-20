@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="p606_tv_brand_title">RẠP PHIM CỦA CHÚ CUỘI</string>
     <string name="p606_tab_movies">P6-06 Cinema</string>
     <string name="p606_tab_clips">Video Clip</string>
     <string name="p606_settings_section">Cài đặt &amp; Quản lý</string>

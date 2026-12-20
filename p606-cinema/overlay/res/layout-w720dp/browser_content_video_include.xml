@@ -28,13 +28,15 @@
         android:focusable="true"
         android:visibility="gone" />
 
-    <!-- Mode 1: TV Poster Grid (D-pad friendly) -->
+    <!-- Mode 1: TV Poster Grid (5 spacious posters per row, glowing gold D-pad focus border) -->
     <com.archos.mediacenter.video.browser.HeaderGridView
         android:id="@+id/archos_grid_view"
         style="@style/ArchosGridView"
         android:layout_below="@id/connection_button"
         android:layout_alignWithParentIfMissing="true"
+        android:listSelector="@drawable/p606_poster_selector"
         android:drawSelectorOnTop="true"
+        android:clipToPadding="false"
         android:focusable="true"
         android:visibility="gone" />
 
@@ -56,7 +58,8 @@
             android:clipToPadding="false"
             android:choiceMode="singleChoice"
             android:cacheColorHint="#00000000"
-            android:drawSelectorOnTop="false"
+            android:listSelector="@drawable/p606_poster_selector"
+            android:drawSelectorOnTop="true"
             android:scrollbars="none"
             android:divider="@null"
             android:dividerHeight="10dp"
@@ -251,7 +254,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:background="@drawable/list_item_background"
+                    android:background="@drawable/p606_preview_card_focus_bg"
                     android:focusable="true"
                     android:nextFocusLeft="@id/archos_list_view"
                     android:nextFocusUp="@id/p606_preview_play_hint"
@@ -368,7 +371,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:background="@drawable/list_item_background"
+                    android:background="@drawable/p606_preview_card_focus_bg"
                     android:focusable="true"
                     android:nextFocusLeft="@id/archos_list_view"
                     android:nextFocusUp="@id/p606_btn_get_subs"

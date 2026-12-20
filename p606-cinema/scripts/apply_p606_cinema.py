@@ -370,12 +370,14 @@ def patch_main_activity(video_dir: Path):
         "MainActivity updateHomeIcon + P606 top tabs logic",
     )
 
-    # 7. Switch drawer gravity to END (slides from top-right gear button)
+    # 7. Switch drawer gravity to END (slides from top-right gear button) + auto-focus drawer on TV D-pad
     replace_exact(
         ma,
         'mDrawerLayout.openDrawer(GravityCompat.START);',
-        'mDrawerLayout.openDrawer(GravityCompat.END);',
-        "MainActivity openDrawer GravityCompat.END",
+        'mDrawerLayout.openDrawer(GravityCompat.END);\n'
+        '                View p606Cat = findViewById(R.id.category_container);\n'
+        '                if (p606Cat != null) p606Cat.post(p606Cat::requestFocus);',
+        "MainActivity openDrawer GravityCompat.END + TV focus",
     )
     replace_exact(
         ma,
@@ -393,6 +395,32 @@ def patch_main_activity(video_dir: Path):
 
 def patch_browser_category(video_dir: Path):
     bc = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserCategory.java"
+
+    # 0a. Always use bright gold phone_category_selector on both Phone & Android TV (never flat ColorDrawable)
+    replace_exact(
+        bc,
+        """        // Check if we're in phone mode with black theme for special selector
+        ThemeManager themeManager = ThemeManager.getInstance(getContext());
+        if (themeManager.isBlackTheme() && themeManager.isPhoneMode(getContext())) {
+            // Phone + Black theme: Use rounded grey selector
+            categoryView.setSelector(R.drawable.phone_category_selector);
+        } else {
+            // TV or Blue theme: Use standard selector
+            android.graphics.drawable.StateListDrawable selector = new android.graphics.drawable.StateListDrawable();
+            int selectorColor = themeManager.getCategorySelectorColor();
+            // Activated state (selected item)
+            selector.addState(new int[]{android.R.attr.state_activated}, new android.graphics.drawable.ColorDrawable(selectorColor));
+            // Focused state (keyboard navigation)
+            selector.addState(new int[]{android.R.attr.state_focused}, new android.graphics.drawable.ColorDrawable(selectorColor));
+            // Default state (transparent)
+            selector.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            categoryView.setSelector(selector);
+        }""",
+        """        // P6-06 Cinema: Always use bright glowing gold focus selector on both Phone and Android TV
+        categoryView.setSelector(R.drawable.phone_category_selector);
+        categoryView.setDrawSelectorOnTop(true);""",
+        "BrowserCategory bright gold selector on TV & Phone",
+    )
 
     # 0. Always start on default tab (P6-06 Cinema / Movies) on fresh launch instead of restoring last SMB/settings screen
     replace_exact(
@@ -688,6 +716,60 @@ def patch_browser_dual_modes_and_split_preview(video_dir: Path):
         "Browser persist VIEW_MODE_GRID_SHORT",
     )
 
+    # 3b. TV / Widescreen Grid Poster layout: 5 spacious posters per row with clean 18dp gaps & 24dp margins
+    replace_exact(
+        browser,
+        """                    if (mode == VideoUtils.VIEW_MODE_GRID) {
+                        int horizontalSpacing = res.getDimensionPixelSize(R.dimen.content_grid_horizontal_minimal_spacing_between_items);
+                        Context context = getActivity() != null ? getActivity() : mContext;
+                        if (isResponsivePhoneGrid(context, res)) {
+                            gridView.setHorizontalSpacing(horizontalSpacing);
+                            gridView.setColumnWidth(res.getDimensionPixelSize(R.dimen.video_grid_column_width));
+                            gridView.setPadding(leftMargin, gridView.getPaddingTop(), leftMargin, gridView.getPaddingBottom());
+                            stretchMode = GridView.STRETCH_COLUMN_WIDTH;
+                        } else {
+                            // Keep previous tablet/TV geometry: zero requested horizontalSpacing
+                            // with STRETCH_SPACING_UNIFORM so rows stay centered, and wider cells
+                            // containing fixed-width posters.
+                            gridView.setHorizontalSpacing(0);
+                            int columnWidth = Math.max(
+                                    res.getDimensionPixelSize(R.dimen.video_grid_column_width),
+                                    res.getDimensionPixelSize(R.dimen.video_grid_poster_width));
+                            gridView.setColumnWidth(columnWidth + horizontalSpacing);
+                            gridView.setPadding(leftMargin, gridView.getPaddingTop(), rightMargin, gridView.getPaddingBottom());
+                            gridView.setGravity(Gravity.CENTER_HORIZONTAL);
+                            stretchMode = GridView.STRETCH_SPACING_UNIFORM;
+                        }
+                    } else {
+                        gridView.setHorizontalSpacing(0);
+                        gridView.setColumnWidth(res.getDimensionPixelSize(R.dimen.video_info_grid_column_width));
+                        gridView.setPadding(leftMargin, gridView.getPaddingTop(), rightMargin, gridView.getPaddingBottom());
+                        stretchMode = GridView.STRETCH_SPACING_UNIFORM;
+                    }""",
+        """                    Context p606Ctx = getActivity() != null ? getActivity() : mContext;
+                    int horizontalSpacing = res.getDimensionPixelSize(R.dimen.content_grid_horizontal_minimal_spacing_between_items);
+                    if (isResponsivePhoneGrid(p606Ctx, res)) {
+                        gridView.setHorizontalSpacing(horizontalSpacing);
+                        gridView.setColumnWidth(res.getDimensionPixelSize(R.dimen.video_grid_column_width));
+                        gridView.setPadding(leftMargin, gridView.getPaddingTop(), leftMargin, gridView.getPaddingBottom());
+                        stretchMode = GridView.STRETCH_COLUMN_WIDTH;
+                    } else {
+                        // P6-06 Cinema TV / Widescreen Grid: 5 spacious posters per row with generous spacing
+                        float density = res.getDisplayMetrics().density;
+                        int tvGap = (int) (18 * density);
+                        int tvPadH = (int) (24 * density);
+                        int tvPadV = (int) (14 * density);
+                        gridView.setNumColumns(5);
+                        gridView.setHorizontalSpacing(tvGap);
+                        verticalSpacing = tvGap;
+                        gridView.setPadding(tvPadH, tvPadV, tvPadH, tvPadV);
+                        gridView.setClipToPadding(false);
+                        gridView.setGravity(Gravity.CENTER_HORIZONTAL);
+                        stretchMode = GridView.STRETCH_COLUMN_WIDTH;
+                    }""",
+        "Browser TV 5-column spacious poster grid",
+    )
+
     # 4. Restore VIEW_MODE_GRID_SHORT in onCreateView() & handle p606_split_container visibility
     replace_exact(
         browser,
@@ -797,13 +879,6 @@ def patch_browser_dual_modes_and_split_preview(video_dir: Path):
                 if (previewPanelGrid != null) previewPanelGrid.setVisibility(View.GONE);
                 mArchosGridView.setVisibility(View.VISIBLE);""",
         "Browser setViewMode hide split container in grid mode",
-    )
-
-    replace_exact(
-        browser,
-        'if (mode == VideoUtils.VIEW_MODE_GRID) {',
-        'if (mode == VideoUtils.VIEW_MODE_GRID || mode == VideoUtils.VIEW_MODE_GRID_SHORT) {',
-        "Browser responsive phone grid for both grid modes",
     )
 
 
@@ -1555,25 +1630,47 @@ def patch_android_tv_unification(video_dir: Path):
     )
     mal.write_text(mal_text, encoding="utf-8")
 
-    # 3. MainActivity: TV remote MENU button toggles the Settings & Network drawer cleanly
+    # 3. MainActivity: TV remote MENU button toggles the Settings & Network drawer cleanly (onKeyDown + onKeyUp)
     ma = video_dir / "src/main/java/com/archos/mediacenter/video/browser/MainActivity.java"
     replace_exact(
         ma,
-        """            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+        """    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
                 launchGlobalResume();
                 return true;
-        }""",
-        """            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+        }
+        return super.onKeyUp(keyCode, event);
+    }""",
+        """    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            if (safeIsDrawerOpen()) {
+                safeCloseDrawer();
+            } else {
+                safeOpenDrawer();
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
                 launchGlobalResume();
                 return true;
             case KeyEvent.KEYCODE_MENU:
-                if (safeIsDrawerOpen()) {
-                    safeCloseDrawer();
-                } else {
-                    safeOpenDrawer();
-                }
                 return true;
-        }""",
+        }
+        return super.onKeyUp(keyCode, event);
+    }""",
         "MainActivity TV remote MENU key toggles Settings drawer",
     )
 

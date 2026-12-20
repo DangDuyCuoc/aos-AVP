@@ -18,6 +18,10 @@
         <item name="alertDialogTheme">@style/Theme.AlertDialog</item>
         <item name="drawerArrowStyle">@style/DrawerArrowStyle</item>
         <item name="actionOverflowButtonStyle">@style/OverflowButtonStyle</item>
+        <item name="actionButtonStyle">@style/P606ActionButton</item>
+        <item name="toolbarNavigationButtonStyle">@style/P606ToolbarNavButton</item>
+        <item name="selectableItemBackground">@drawable/p606_focus_item_bg</item>
+        <item name="android:selectableItemBackground">@drawable/p606_focus_item_bg</item>
     </style>
 
     <style name="Widget.Material.ActionBar.Archos" parent="Widget.AppCompat.ActionBar">
@@ -28,6 +32,18 @@
     <style name="P606ActionBarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
         <item name="android:textColor">@color/p606_gold_primary</item>
         <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="P606ActionButton" parent="Widget.AppCompat.ActionButton">
+        <item name="android:background">@drawable/p606_action_btn_bg</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+    </style>
+
+    <style name="P606ToolbarNavButton" parent="Widget.AppCompat.Toolbar.Button.Navigation">
+        <item name="android:background">@drawable/p606_action_btn_bg</item>
     </style>
 
     <style name="ArchosThemeBlueNoActionBar" parent="Theme.AppCompat.NoActionBar">
@@ -48,6 +64,10 @@
         <item name="android:windowTranslucentStatus">true</item>
         <item name="drawerArrowStyle">@style/DrawerArrowStyle</item>
         <item name="actionOverflowButtonStyle">@style/OverflowButtonStyle</item>
+        <item name="actionButtonStyle">@style/P606ActionButton</item>
+        <item name="toolbarNavigationButtonStyle">@style/P606ToolbarNavButton</item>
+        <item name="selectableItemBackground">@drawable/p606_focus_item_bg</item>
+        <item name="android:selectableItemBackground">@drawable/p606_focus_item_bg</item>
         <item name="android:navigationBarColor">@color/p606_bg_primary</item>
         <item name="alertDialogTheme">@style/Theme.AlertDialog</item>
     </style>
@@ -59,6 +79,7 @@
 
     <style name="OverflowButtonStyle" parent="Widget.AppCompat.ActionButton.Overflow">
         <item name="android:tint">@color/p606_gold_primary</item>
+        <item name="android:background">@drawable/p606_action_btn_bg</item>
     </style>
 
     <style name="ArchosThemeBlue" parent="ArchosTheme">
