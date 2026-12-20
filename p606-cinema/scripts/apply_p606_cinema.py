@@ -931,7 +931,7 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
                     credits.append("Đạo diễn: ").append(m.getDirector().trim());
                 }
                 if (m.getActors() != null && !m.getActors().trim().isEmpty()) {
-                    if (credits.length() > 0) credits.append("\n");
+                    if (credits.length() > 0) credits.append("\\n");
                     credits.append("Diễn viên: ").append(m.getActors().trim());
                 }
             }
