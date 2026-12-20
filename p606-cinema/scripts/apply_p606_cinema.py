@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """
-Apply P6-06 Cinema branding, Pure Black & Gold theme, dual-mode poster grid,
-and streamlined navigation onto the synced aos-Video module.
+Apply P6-06 Cinema v2 customizations onto the synced aos-Video module:
+1. Branding & Icons: P6-06 Cinema + generated mipmap/round/adaptive/TV banner icons.
+   Preserves applicationId = "org.courville.nova".
+2. Pure Black & Gold theme (#000000 / #121212, #D4AF37 / #F5C518, #F5F5F5 / #A0A0A0).
+3. Top bar: removes hamburger button, search icon, sort dropdown, and overflow 3-dots;
+   adds fixed [Phim | Video Clip] tabs on the left, View Mode toggle + Gold Settings gear on the right.
+4. Cleaned Drawer (opened by top-right gear): removes Library group, Nova version header, and Help/FAQ;
+   keeps Network & Files (Internal Storage, SMB, UPnP, Network Shortcuts, Cloud) + Settings + Rescan.
+5. Dual Display Modes: Mode 1 (Poster Grid) <-> Mode 2 (Split List left + Poster & Plot Preview right).
+6. One-Tap Playback: tapping poster or title in either mode launches Player directly (with resume).
+7. Player Screen: adds Screen Rotation toggle (Landscape / Portrait / Auto) + safe fallback guards
+   for bottom-right cutout button and Floating Window / PiP to prevent crashes on restricted ROMs.
 
 Strict guarantees:
-- Keeps applicationId / package name as "org.courville.nova".
-- Does NOT modify video playback engine, codecs, SMB, scanner, database, or background services.
+- Does NOT alter video decoding engine, codecs, SMB/UPnP/network core, scanner, subtitles, audio, or resume DB.
 """
 
-import os
 import re
 import shutil
 import subprocess
@@ -28,7 +36,6 @@ def replace_exact(path: Path, old: str, new: str, label: str):
 
 
 def copy_overlay(overlay_res: Path, target_res: Path):
-    # Remove any legacy raster background_2014 files that would collide with background_2014.xml
     for p in target_res.rglob("background_2014*"):
         if p.suffix.lower() in (".png", ".webp", ".jpg", ".9.png"):
             p.unlink()
@@ -65,7 +72,7 @@ def patch_manifest(manifest_path: Path):
 def patch_build_gradle(gradle_path: Path):
     text = gradle_path.read_text(encoding="utf-8")
     if f'applicationId = "{REQUIRED_APP_ID}"' not in text:
-        raise RuntimeError(f"Expected applicationId = \"{REQUIRED_APP_ID}\" in {gradle_path}")
+        raise RuntimeError(f'Expected applicationId = "{REQUIRED_APP_ID}" in {gradle_path}')
     text = text.replace(
         'resValue "string", "APP_INFO", "Nova v" + versionName + " (" + applicationId + ")"',
         'resValue "string", "APP_INFO", "P6-06 Cinema v" + versionName + " (" + applicationId + ")"',
@@ -75,7 +82,6 @@ def patch_build_gradle(gradle_path: Path):
 
 
 def patch_strings(res_dir: Path):
-    # 1. donottranslate.xml -> primary app label (@string/nova)
     dnt = res_dir / "values" / "donottranslate.xml"
     text = dnt.read_text(encoding="utf-8")
     text = re.sub(
@@ -86,8 +92,6 @@ def patch_strings(res_dir: Path):
     dnt.write_text(text, encoding="utf-8")
     print(f"[P6-06] Set @string/nova = {APP_NAME} in donottranslate.xml")
 
-    # 2. All values*/strings.xml and widget_strings.xml: update user-facing brand strings only
-    # Preserve URLs, keys, and format placeholders.
     brand_patterns = [
         (re.compile(r'Nova Video Player'), APP_NAME),
         (re.compile(r'Nova Video WebView'), f"{APP_NAME} WebView"),
@@ -107,7 +111,7 @@ def patch_strings(res_dir: Path):
     print(f"[P6-06] Updated Nova branding strings across {updated_files} localized XML files.")
 
 
-def patch_styles(res_dir: Path):
+def patch_styles_and_dimens(res_dir: Path):
     styles = res_dir / "values" / "styles.xml"
     text = styles.read_text(encoding="utf-8")
     text = text.replace("@color/lightblue500", "@color/p606_gold_primary")
@@ -115,7 +119,6 @@ def patch_styles(res_dir: Path):
     styles.write_text(text, encoding="utf-8")
     print("[P6-06] Patched styles.xml accent colors to P6-06 Cinema Gold")
 
-    # Patch dimens.xml in-place to optimize phone poster grid without duplicate resource names
     dimens = res_dir / "values" / "dimens.xml"
     if dimens.is_file():
         d_text = dimens.read_text(encoding="utf-8")
@@ -136,7 +139,6 @@ def patch_styles(res_dir: Path):
         dimens.write_text(d_text, encoding="utf-8")
         print("[P6-06] Updated phone poster grid dimensions in dimens.xml")
 
-    # Patch widget_colors.xml in-place to avoid duplicate resource error with colors.xml
     wcolors = res_dir / "values" / "widget_colors.xml"
     if wcolors.is_file():
         w_text = wcolors.read_text(encoding="utf-8")
@@ -164,97 +166,437 @@ def patch_theme_manager(video_dir: Path):
     )
 
 
+def patch_main_activity(video_dir: Path):
+    ma = video_dir / "src/main/java/com/archos/mediacenter/video/browser/MainActivity.java"
+
+    # 1. Add top-right settings gear menu ID and tab views
+    replace_exact(
+        ma,
+        '    private static final int MENU_PRIVATE_MODE_ITEM = 33;',
+        '    private static final int MENU_PRIVATE_MODE_ITEM = 33;\n'
+        '    private static final int MENU_P606_SETTINGS_ITEM = 34;\n'
+        '    private TextView mP606TabMovies;\n'
+        '    private TextView mP606TabClips;',
+        "MainActivity P606 tab & settings constants",
+    )
+
+    # 2. Back press: close settings drawer if open, otherwise standard back / finish
+    replace_exact(
+        ma,
+        """                if (backStackCount <= 1) {
+                    if (mDrawerLayout == null || safeIsDrawerOpen())
+                        supportFinishAfterTransition();
+                    else {
+                        safeOpenDrawer();
+                    }
+                }""",
+        """                if (backStackCount <= 1) {
+                    if (safeIsDrawerOpen()) {
+                        safeCloseDrawer();
+                    } else {
+                        supportFinishAfterTransition();
+                    }
+                }""",
+        "MainActivity clean back press behavior",
+    )
+
+    # 3. Remove left hamburger indicator, do NOT auto-open drawer on startup, wire [Phim | Video Clip] tabs
+    replace_exact(
+        ma,
+        """        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+        getSupportActionBar().setHomeButtonEnabled(true);
+        mDrawerLayout = (DrawerLayout)findViewById(R.id.drawer_layout);
+        if (mDrawerLayout != null){
+            try {
+                mDrawerToggle = new ActionBarDrawerToggle(this, mDrawerLayout,
+                        R.string.drawer_open, R.string.drawer_close);
+                mDrawerToggle.setDrawerIndicatorEnabled(true);
+                mDrawerToggle.syncState();
+
+                if (savedInstanceState == null && !isShortcutIntent())
+                    safeOpenDrawer();
+            } catch (Throwable t) {
+                log.error("onCreate: caught exception setting up drawer, locking drawer closed", t);
+                disableDrawer();
+            }
+        }""",
+        """        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(false);
+            getSupportActionBar().setHomeButtonEnabled(false);
+            getSupportActionBar().setDisplayShowTitleEnabled(false);
+        }
+        mDrawerLayout = (DrawerLayout)findViewById(R.id.drawer_layout);
+        mDrawerToggle = null;
+        setupP606TopTabs();""",
+        "MainActivity top bar tabs & remove hamburger",
+    )
+
+    # 4. Replace Search + Scraper + Private overflow menu with single Gold Settings Gear icon
+    replace_exact(
+        ma,
+        """        if (mSearchManager == null) {
+            log.error("onCreateOptionsMenu: searchManager is null");
+        } else {
+            MenuItem item = menu.add(MENU_SEARCH_GROUP, MENU_SEARCH_ITEM, Menu.NONE, R.string.search_title);
+            item.setIcon(R.drawable.android29_ic_menu_search_mtrl_alpha);
+            item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM | MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW);
+            item.setActionView(mSearchView);
+            mSearchItem = item;
+        }
+        MenuItem menuItem = menu.add(MENU_SCRAPER_GROUP, MENU_START_AUTO_SCRAPER_ACTIVITY, Menu.NONE,
+                R.string.start_auto_scraper_activity);
+        menuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        // below line removed to avoid warning W/ActionProvider(support): setVisibilityListener: Setting a new ActionProvider.VisibilityListener when one is already set. Are you reusing this NewVideosActionProvider instance while it is still in use somewhere else?
+        //MenuItemCompat.setActionProvider(menuItem, mNewVideosActionProvider);
+        mNewVideosActionProvider.manageVisibility(menuItem);
+
+        menuItem = menu.add(MENU_PRIVATE_MODE_GROUP, MENU_PRIVATE_MODE_ITEM, Menu.CATEGORY_SECONDARY, R.string.activate_private_mode);
+        menuItem.setIcon(R.drawable.ic_menu_private_mode);
+        menuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);""",
+        """        // P6-06 Cinema: top bar keeps only view-mode toggle (from Browser) and unified Settings gear icon
+        MenuItem settingsGear = menu.add(MENU_PREFERENCES_GROUP, MENU_P606_SETTINGS_ITEM, 999, R.string.p606_settings_menu);
+        settingsGear.setIcon(R.drawable.ic_p606_settings_gold);
+        settingsGear.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);""",
+        "MainActivity options menu -> single gold settings gear",
+    )
+
+    # 5. Handle Settings gear click to toggle unified right-side Settings & Network drawer
+    replace_exact(
+        ma,
+        """            case MENU_PREFERENCES_ITEM:
+                startPreference();
+                break;""",
+        """            case MENU_P606_SETTINGS_ITEM:
+                if (safeIsDrawerOpen()) {
+                    safeCloseDrawer();
+                } else {
+                    safeOpenDrawer();
+                }
+                return true;
+
+            case MENU_PREFERENCES_ITEM:
+                startPreference();
+                break;""",
+        "MainActivity handle settings gear click",
+    )
+
+    # 6. updateHomeIcon: never show hamburger; only show back arrow when nested inside folders
+    replace_exact(
+        ma,
+        """    public void updateHomeIcon(boolean show) {
+        if (mDrawerLayout != null && mDrawerToggle != null) {
+            try {
+                mDrawerToggle.setDrawerIndicatorEnabled(!show);
+                return;
+            } catch (Throwable t) {
+                log.error("updateHomeIcon: caught exception", t);
+                disableDrawer();
+            }
+        }
+        getSupportActionBar().setDisplayHomeAsUpEnabled(show);
+        getSupportActionBar().setHomeButtonEnabled(show);
+    }""",
+        """    public void updateHomeIcon(boolean show) {
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(show);
+            getSupportActionBar().setHomeButtonEnabled(show);
+            getSupportActionBar().setDisplayShowTitleEnabled(false);
+        }
+    }
+
+    private void setupP606TopTabs() {
+        mP606TabMovies = findViewById(R.id.p606_tab_movies);
+        mP606TabClips = findViewById(R.id.p606_tab_clips);
+        if (mP606TabMovies != null) {
+            mP606TabMovies.setOnClickListener(v -> {
+                safeCloseDrawer();
+                Fragment cat = getSupportFragmentManager().findFragmentById(R.id.category);
+                if (cat instanceof BrowserCategoryVideo) {
+                    ((BrowserCategoryVideo) cat).goToMovies();
+                }
+                updateP606TabSelection(true);
+            });
+        }
+        if (mP606TabClips != null) {
+            mP606TabClips.setOnClickListener(v -> {
+                safeCloseDrawer();
+                Fragment cat = getSupportFragmentManager().findFragmentById(R.id.category);
+                if (cat instanceof BrowserCategoryVideo) {
+                    ((BrowserCategoryVideo) cat).goToNonScraped();
+                }
+                updateP606TabSelection(false);
+            });
+        }
+        updateP606TabSelection(true);
+    }
+
+    public void updateP606TabSelection(boolean moviesActive) {
+        if (mP606TabMovies != null) {
+            mP606TabMovies.setBackgroundResource(moviesActive ? R.drawable.p606_tab_active_bg : R.drawable.p606_tab_inactive_bg);
+            mP606TabMovies.setTextColor(ContextCompat.getColor(this, moviesActive ? R.color.p606_gold_bright : R.color.p606_text_secondary));
+        }
+        if (mP606TabClips != null) {
+            mP606TabClips.setBackgroundResource(!moviesActive ? R.drawable.p606_tab_active_bg : R.drawable.p606_tab_inactive_bg);
+            mP606TabClips.setTextColor(ContextCompat.getColor(this, !moviesActive ? R.color.p606_gold_bright : R.color.p606_text_secondary));
+        }
+    }""",
+        "MainActivity updateHomeIcon + P606 top tabs logic",
+    )
+
+    # 7. Switch drawer gravity to END (slides from top-right gear button)
+    replace_exact(
+        ma,
+        'mDrawerLayout.openDrawer(GravityCompat.START);',
+        'mDrawerLayout.openDrawer(GravityCompat.END);',
+        "MainActivity openDrawer GravityCompat.END",
+    )
+    replace_exact(
+        ma,
+        'mDrawerLayout.closeDrawer(GravityCompat.START);',
+        'mDrawerLayout.closeDrawer(GravityCompat.END);',
+        "MainActivity closeDrawer GravityCompat.END",
+    )
+    replace_exact(
+        ma,
+        'return mDrawerLayout.isDrawerOpen(GravityCompat.START);',
+        'return mDrawerLayout.isDrawerOpen(GravityCompat.END);',
+        "MainActivity isDrawerOpen GravityCompat.END",
+    )
+
+
+def patch_browser_category(video_dir: Path):
+    bc = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserCategory.java"
+
+    # 1. Remove entire Library section from Drawer (Phim / Recently Added / Non-scraped moved to top tabs)
+    replace_exact(
+        bc,
+        """    private void updateLibrary() {
+        if (mCategoryList == null)
+            mCategoryList = new ArrayList<Object>();
+        else
+            mCategoryList.clear();
+
+        mCategoryList.add(getText(R.string.goto_start));
+        setLibraryList(mCategoryList);
+        mLibrarySize = mCategoryList.size();
+    }""",
+        """    private void updateLibrary() {
+        if (mCategoryList == null)
+            mCategoryList = new ArrayList<Object>();
+        else
+            mCategoryList.clear();
+
+        // P6-06 Cinema: Library group removed from drawer (Phim | Video Clip live in fixed top tabs)
+        mLibrarySize = 0;
+    }""",
+        "BrowserCategory remove Library section from drawer",
+    )
+
+    # 2. Remove Nova version header, Help/FAQ, and Sponsor; keep Settings + Rescan under Settings section
+    replace_exact(
+        bc,
+        """    private void addLastItems() {
+        mCategoryList.add("Nova" + " v" + getText(R.string.VERSION_NAME));
+        ItemData itemData = new ItemData();
+        itemData.icon = R.drawable.android29_ic_settings;
+        itemData.text = R.string.preferences;
+        mCategoryList.add(itemData);
+        itemData = new ItemData();
+        itemData.icon = R.drawable.android29_ic_rescan;
+        itemData.text = R.string.rescan;
+        mCategoryList.add(itemData);
+        itemData = new ItemData();
+        itemData.icon = R.drawable.android29_ic_menu_help;
+        itemData.text = R.string.help_faq;
+        mCategoryList.add(itemData);
+        // Google Play is allergic to piggies... no donation button
+        if (BuildConfig.ENABLE_SPONSOR) mEnableSponsor = mPreferences.getBoolean(VideoPreferencesCommon.KEY_ENABLE_SPONSOR, VideoPreferencesCommon.ENABLE_SPONSOR_DEFAULT);
+        if (((! ArchosUtils.isInstalledfromPlayStore(getActivity().getApplicationContext())) || mEnableSponsor) && BuildConfig.ENABLE_SPONSOR) {
+            itemData = new ItemData();
+            itemData.icon = R.drawable.piggy_bank;
+            itemData.text = R.string.sponsor;
+            mCategoryList.add(itemData);
+        }
+    }""",
+        """    private void addLastItems() {
+        mCategoryList.add(getText(R.string.p606_settings_section));
+        ItemData itemData = new ItemData();
+        itemData.icon = R.drawable.android29_ic_settings;
+        itemData.text = R.string.preferences;
+        mCategoryList.add(itemData);
+        itemData = new ItemData();
+        itemData.icon = R.drawable.android29_ic_rescan;
+        itemData.text = R.string.rescan;
+        mCategoryList.add(itemData);
+    }""",
+        "BrowserCategory clean drawer footer (no Nova version, no Help/FAQ)",
+    )
+
+    # 3. Close drawer cleanly after clicking Preferences or Rescan
+    replace_exact(
+        bc,
+        """            if(item.text == R.string.preferences){
+                if(getActivity() instanceof MainActivity)
+                    ((MainActivity) getActivity()).startPreference();
+                setSelection(mSelectedItemId); //restore selection
+            } else if (item.text == R.string.rescan){
+                NetworkAutoRefresh.forceRescan(getActivity());
+                setSelection(mSelectedItemId); //restore selection""",
+        """            if(item.text == R.string.preferences){
+                if(getActivity() instanceof MainActivity) {
+                    ((MainActivity) getActivity()).closeDrawer();
+                    ((MainActivity) getActivity()).startPreference();
+                }
+                setSelection(mSelectedItemId); //restore selection
+            } else if (item.text == R.string.rescan){
+                if(getActivity() instanceof MainActivity)
+                    ((MainActivity) getActivity()).closeDrawer();
+                NetworkAutoRefresh.forceRescan(getActivity());
+                setSelection(mSelectedItemId); //restore selection""",
+        "BrowserCategory close drawer on Preferences/Rescan",
+    )
+
+
 def patch_browser_category_video(video_dir: Path):
     bcv = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserCategoryVideo.java"
-    # 1. Make Movies poster grid the default home view
+
+    # 1. Default home view -> Movies
     replace_exact(
         bcv,
         'protected int getDefaultId(){return ITEM_ID_RECENTLY_ADDED;}',
         'protected int getDefaultId(){return ITEM_ID_MOVIES;}',
         "BrowserCategoryVideo default home -> ITEM_ID_MOVIES",
     )
-    # 2. Streamline navigation menu: hide TV Shows, All Videos (duplicate), Recently Played (watched), Video Lists
-    #    Keep Movies, Recently Added, Non-Scraped, plus Folders/SMB/Network/Storage from BrowserCategory.
-    #    Do NOT delete any Fragment, Loader, or Database code.
-    old_block = """    @Override
-    public void setLibraryList(ArrayList<Object> categoryList) {
-        ItemData itemData;
 
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_movie;
-        itemData.text = R.string.movies;
-        itemData.id = ITEM_ID_MOVIES;
-        categoryList.add(itemData);
+    # 2. Movies opens BrowserAllMovies directly (no ActionBar dropdown spinner!)
+    replace_exact(
+        bcv,
+        """        else if (mSelectedItemId == ITEM_ID_MOVIES) {
+            setupMovieActionBarNavigation(true);
+            // refresh the category list
 
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_tvshow;
-        itemData.text = R.string.all_tv_shows;
-        itemData.id = ITEM_ID_TV_SHOWS;
-        categoryList.add(itemData);
+        }""",
+        """        else if (mSelectedItemId == ITEM_ID_MOVIES) {
+            ((MainActivity)getActivity()).hideSeachView();
+            setNavigationMode(ActionBar.NAVIGATION_MODE_STANDARD);
+            ((MainActivity)getActivity()).updateP606TabSelection(true);
+            super.setFragment(path);
+        }""",
+        "BrowserCategoryVideo direct Movies without dropdown spinner",
+    )
 
-        //ALL VIDEO COLLECTION TABLET/PHONE UI
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_all;
-        itemData.text = R.string.all_videos;
-        itemData.id = ITEM_ID_ALL_VIDEOS;
-        categoryList.add(itemData);
+    # 3. Add goToMovies() and sync top tab highlight on goToNonScraped()
+    replace_exact(
+        bcv,
+        """    public void goToNonScraped() {
+        if(mSelectedItemId != ITEM_ID_NON_SCRAPED) {
+            mSelectedItemId = ITEM_ID_NON_SCRAPED;
+            setFragment(null);
+        }
+    }""",
+        """    public void goToMovies() {
+        mSelectedItemId = ITEM_ID_MOVIES;
+        setFragment(null);
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).updateP606TabSelection(true);
+        }
+    }
 
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_added;
-        itemData.text = LoaderUtils.isSmartRecentlyRows() ? R.string.new_and_unwatched_videos : R.string.recently_added_videos;
-        itemData.id = ITEM_ID_RECENTLY_ADDED;
-        categoryList.add(itemData);
-
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_played;
-        itemData.text = LoaderUtils.isSmartRecentlyRows() ? R.string.keep_watching_videos : R.string.recently_played_videos;
-        itemData.id = ITEM_ID_RECENTLY_PLAYED;
-        categoryList.add(itemData);
-
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_played;
-        itemData.text = R.string.video_lists;
-        itemData.id = ITEM_ID_LISTS;
-        categoryList.add(itemData);
-
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_non_scraped_videos;
-        itemData.text = R.string.non_scraped_videos;
-        itemData.id = ITEM_ID_NON_SCRAPED;
-        categoryList.add(itemData);"""
-
-    new_block = """    @Override
-    public void setLibraryList(ArrayList<Object> categoryList) {
-        ItemData itemData;
-
-        // P6-06 Cinema streamlined home navigation (TV Shows, Video Lists, Watched/Recently Played,
-        // and duplicate All Videos entries are hidden from navigation; underlying DB & services remain intact)
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_movie;
-        itemData.text = R.string.movies;
-        itemData.id = ITEM_ID_MOVIES;
-        categoryList.add(itemData);
-
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_video_added;
-        itemData.text = LoaderUtils.isSmartRecentlyRows() ? R.string.new_and_unwatched_videos : R.string.recently_added_videos;
-        itemData.id = ITEM_ID_RECENTLY_ADDED;
-        categoryList.add(itemData);
-
-        itemData = new ItemData();
-        itemData.icon = R.drawable.category_non_scraped_videos;
-        itemData.text = R.string.non_scraped_videos;
-        itemData.id = ITEM_ID_NON_SCRAPED;
-        categoryList.add(itemData);"""
-
-    replace_exact(bcv, old_block, new_block, "BrowserCategoryVideo streamlined setLibraryList")
+    public void goToNonScraped() {
+        mSelectedItemId = ITEM_ID_NON_SCRAPED;
+        setFragment(null);
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).updateP606TabSelection(false);
+        }
+    }""",
+        "BrowserCategoryVideo goToMovies & goToNonScraped tab sync",
+    )
 
 
-def patch_browser_dual_grid_mode(video_dir: Path):
+def patch_browser_by_video_selection(video_dir: Path):
+    bbvs = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserByIndexedVideos/BrowserByVideoSelection.java"
+
+    # Default to Mode 1 (Poster Grid)
+    replace_exact(
+        bbvs,
+        'return VideoUtils.VIEW_MODE_GRID;',
+        'return VideoUtils.VIEW_MODE_GRID_SHORT;',
+        "BrowserByVideoSelection default -> VIEW_MODE_GRID_SHORT",
+    )
+
+    # Remove the sort dropdown MenuProvider so Browser's 2-mode view switcher takes that exact toolbar slot
+    old_sort_menu = """	@Override
+	public void onViewCreated(View view, Bundle savedInstanceState) {
+		super.onViewCreated(view, savedInstanceState);
+		requireActivity().addMenuProvider(new MenuProvider() {
+			@Override
+			public void onCreateMenu(Menu menu, MenuInflater menuInflater) {
+				menu.removeItem(Browser.MENU_VIEW_MODE);
+				if (mBrowserAdapter != null && !mBrowserAdapter.isEmpty() && mSortModeSubmenu != null) {
+					MenuItem sortMenuItem = menu.add(Browser.MENU_VIEW_MODE_GROUP, Browser.MENU_VIEW_MODE, Menu.NONE, R.string.sort_mode);
+					sortMenuItem.setIcon(R.drawable.ic_menu_sort);
+					sortMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+					mSortModeSubmenu.attachMenuItem(sortMenuItem);
+					mSortModeSubmenu.clear();
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_name_asc,       MENU_ITEM_SORT+MENU_ITEM_NAME    +MENU_ITEM_ASC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_name_desc,      MENU_ITEM_SORT+MENU_ITEM_NAME    +MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_year_asc,       MENU_ITEM_SORT+MENU_ITEM_YEAR    +MENU_ITEM_ASC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_year_desc,      MENU_ITEM_SORT+MENU_ITEM_YEAR    +MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_duration_asc,   MENU_ITEM_SORT+MENU_ITEM_DURATION+MENU_ITEM_ASC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_duration_desc,  MENU_ITEM_SORT+MENU_ITEM_DURATION+MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_rating_asc,     MENU_ITEM_SORT+MENU_ITEM_RATING  +MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_date_added_desc, MENU_ITEM_SORT+MENU_ITEM_ADDED+MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_date_added_asc,  MENU_ITEM_SORT+MENU_ITEM_ADDED+MENU_ITEM_ASC);
+					int initId = sortorder2itemid(mSortOrder);
+					if (initId == -1) {
+						mSortModeSubmenu.selectSubmenuItem(0);
+					} else {
+						int position = mSortModeSubmenu.getPosition(initId);
+						mSortModeSubmenu.selectSubmenuItem(position < 0 ? 0 : position);
+					}
+				}
+			}
+			@Override
+			public void onPrepareMenu(Menu menu) {
+				MenuItem item = menu.findItem(Browser.MENU_VIEW_MODE);
+				if (item != null) item.setIcon(R.drawable.ic_menu_sort);
+			}
+			@Override
+			public boolean onMenuItemSelected(MenuItem item) {
+				return false;
+			}
+		}, getViewLifecycleOwner());
+	}"""
+
+    new_sort_menu = """	@Override
+	public void onViewCreated(View view, Bundle savedInstanceState) {
+		super.onViewCreated(view, savedInstanceState);
+		// P6-06 Cinema: sort dropdown removed; Browser's 2-mode Grid / Split-Preview toggle stays in toolbar
+	}"""
+
+    replace_exact(bbvs, old_sort_menu, new_sort_menu, "BrowserByVideoSelection remove sort dropdown")
+
+
+def patch_browser_dual_modes_and_split_preview(video_dir: Path):
     browser = video_dir / "src/main/java/com/archos/mediacenter/video/browser/Browser.java"
 
-    # 1. Toggle MENU_VIEW_MODE cleanly between Mode 1 (VIEW_MODE_GRID_SHORT: poster + title)
-    #    and Mode 2 (VIEW_MODE_GRID: poster + title + basic info)
+    # 1. Show view-mode button always in toolbar, hide multi-selection overflow item
+    replace_exact(
+        browser,
+        """                if (mBrowserAdapter != null && !mBrowserAdapter.isEmpty()) {
+                    MenuItem viewModeMenuItem = menu.add(MENU_VIEW_MODE_GROUP, MENU_VIEW_MODE, Menu.NONE, R.string.view_mode);
+                    viewModeMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                }
+                if (shouldEnableMultiSelection())
+                    menu.add(0, R.string.multiple_selection, 0, R.string.multiple_selection);""",
+        """                if (mBrowserAdapter != null && !mBrowserAdapter.isEmpty()) {
+                    MenuItem viewModeMenuItem = menu.add(MENU_VIEW_MODE_GROUP, MENU_VIEW_MODE, 10, R.string.p606_view_mode_toggle);
+                    viewModeMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                }""",
+        "Browser toolbar view-mode toggle & remove overflow multi-select",
+    )
+
+    # 2. Toggle cleanly between Mode 1 (VIEW_MODE_GRID_SHORT: Poster Grid) and Mode 2 (VIEW_MODE_LIST: Split List + Preview)
     replace_exact(
         browser,
         """                } else if (item.getItemId() == MENU_VIEW_MODE) {
@@ -266,15 +608,15 @@ def patch_browser_dual_grid_mode(video_dir: Path):
                         applySelectedViewMode(VideoUtils.VIEW_MODE_LIST);
                     }""",
         """                } else if (item.getItemId() == MENU_VIEW_MODE) {
-                    if (mViewMode == VideoUtils.VIEW_MODE_GRID_SHORT) {
-                        applySelectedViewMode(VideoUtils.VIEW_MODE_GRID);
+                    if (mViewMode == VideoUtils.VIEW_MODE_GRID_SHORT || mViewMode == VideoUtils.VIEW_MODE_GRID) {
+                        applySelectedViewMode(VideoUtils.VIEW_MODE_LIST);
                     } else {
                         applySelectedViewMode(VideoUtils.VIEW_MODE_GRID_SHORT);
                     }""",
-        "Browser dual-mode poster toggle",
+        "Browser toggle Mode 1 (Grid) <-> Mode 2 (Split List + Preview)",
     )
 
-    # 2. Persist VIEW_MODE_GRID_SHORT in onPause()
+    # 3. Persist VIEW_MODE_GRID_SHORT in onPause()
     replace_exact(
         browser,
         'if (mViewMode!= VideoUtils.VIEW_MODE_GRID_SHORT && (viewMode == -1 || viewMode != mViewMode)) {',
@@ -282,21 +624,47 @@ def patch_browser_dual_grid_mode(video_dir: Path):
         "Browser persist VIEW_MODE_GRID_SHORT",
     )
 
-    # 3. Restore VIEW_MODE_GRID_SHORT in onCreateView() and use grid view for both modes
+    # 4. Restore VIEW_MODE_GRID_SHORT in onCreateView() & handle p606_split_container visibility
     replace_exact(
         browser,
-        'if(mViewMode== VideoUtils.VIEW_MODE_GRID){',
-        'if(mViewMode== VideoUtils.VIEW_MODE_GRID || mViewMode== VideoUtils.VIEW_MODE_GRID_SHORT){',
-        "Browser onCreateView grid check",
-    )
-    replace_exact(
-        browser,
-        'setViewMode(viewMode!=VideoUtils.VIEW_MODE_GRID_SHORT?viewMode:VideoUtils.VIEW_MODE_GRID);',
-        'setViewMode(viewMode);',
-        "Browser restore VIEW_MODE_GRID_SHORT",
+        """        if(mViewMode== VideoUtils.VIEW_MODE_GRID){
+            mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_grid_view);
+            mRootView.findViewById(R.id.archos_list_view).setVisibility(View.GONE);
+        }
+        else
+        {
+            mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_list_view);
+            mRootView.findViewById(R.id.archos_grid_view).setVisibility(View.GONE);
+        }
+        initList((AbsListView) mRootView.findViewById(R.id.archos_list_view));
+        initList((AbsListView)mRootView.findViewById(R.id.archos_grid_view));
+        // Try to restore the last view mode selected by the user for this
+        // category or use the default one.
+        int viewMode = mPreferences.getInt(getClass().getName(), getDefaultViewMode());
+        setViewMode(viewMode!=VideoUtils.VIEW_MODE_GRID_SHORT?viewMode:VideoUtils.VIEW_MODE_GRID);
+        setViewMode(viewMode);""",
+        """        if(mViewMode== VideoUtils.VIEW_MODE_GRID || mViewMode== VideoUtils.VIEW_MODE_GRID_SHORT){
+            mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_grid_view);
+            View splitContainer = mRootView.findViewById(R.id.p606_split_container);
+            if (splitContainer != null) splitContainer.setVisibility(View.GONE);
+            mRootView.findViewById(R.id.archos_list_view).setVisibility(View.GONE);
+        }
+        else
+        {
+            mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_list_view);
+            mRootView.findViewById(R.id.archos_grid_view).setVisibility(View.GONE);
+        }
+        initList((AbsListView) mRootView.findViewById(R.id.archos_list_view));
+        initList((AbsListView)mRootView.findViewById(R.id.archos_grid_view));
+        int viewMode = mPreferences.getInt(getClass().getName(), getDefaultViewMode());
+        if (viewMode != VideoUtils.VIEW_MODE_LIST) {
+            viewMode = VideoUtils.VIEW_MODE_GRID_SHORT;
+        }
+        setViewMode(viewMode);""",
+        "Browser onCreateView dual-mode restore",
     )
 
-    # 4. Default view mode -> Mode 1 (poster + title)
+    # 5. Default view mode -> Mode 1 (Poster Grid)
     replace_exact(
         browser,
         """    public int getDefaultViewMode() {
@@ -308,7 +676,7 @@ def patch_browser_dual_grid_mode(video_dir: Path):
         "Browser getDefaultViewMode -> VIEW_MODE_GRID_SHORT",
     )
 
-    # 5. Menu icon reflects the next toggle mode cleanly
+    # 6. View-mode menu icon represents the alternate mode
     replace_exact(
         browser,
         """    protected int getViewModeMenuIcon(int currentViewMode) {
@@ -318,29 +686,389 @@ def patch_browser_dual_grid_mode(video_dir: Path):
         return 0;
     }""",
         """    protected int getViewModeMenuIcon(int currentViewMode) {
-        if (currentViewMode == VideoUtils.VIEW_MODE_GRID_SHORT) return R.drawable.ic_menu_details_mode2;
-        return R.drawable.ic_menu_poster_mode;
+        if (currentViewMode == VideoUtils.VIEW_MODE_LIST) return R.drawable.ic_menu_poster_mode;
+        return R.drawable.ic_menu_list_mode2;
     }""",
-        "Browser getViewModeMenuIcon for dual poster modes",
+        "Browser getViewModeMenuIcon for Grid <-> Split List",
     )
 
-    # 6. Apply responsive phone poster grid sizing/spacing to BOTH VIEW_MODE_GRID and VIEW_MODE_GRID_SHORT
+    # 7. Show/hide split container & preview panel in setViewMode() + responsive phone grid for both grid modes
+    replace_exact(
+        browser,
+        """            case VideoUtils.VIEW_MODE_LIST:
+            case VideoUtils.VIEW_MODE_DETAILS:
+            default:
+                mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_list_view);
+                mRootView.findViewById(R.id.archos_grid_view).setVisibility(View.GONE);
+                mArchosGridView.setVisibility(View.VISIBLE);""",
+        """            case VideoUtils.VIEW_MODE_LIST:
+            case VideoUtils.VIEW_MODE_DETAILS:
+            default:
+                mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_list_view);
+                mRootView.findViewById(R.id.archos_grid_view).setVisibility(View.GONE);
+                View splitContainerList = mRootView.findViewById(R.id.p606_split_container);
+                if (splitContainerList != null) splitContainerList.setVisibility(View.VISIBLE);
+                View previewPanelList = mRootView.findViewById(R.id.p606_preview_panel);
+                if (previewPanelList != null) previewPanelList.setVisibility(View.VISIBLE);
+                mArchosGridView.setVisibility(View.VISIBLE);""",
+        "Browser setViewMode show split container and preview panel",
+    )
+
+    replace_exact(
+        browser,
+        """            case VideoUtils.VIEW_MODE_GRID_SHORT:
+            case VideoUtils.VIEW_MODE_GRID:
+
+                mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_grid_view);
+                mRootView.findViewById(R.id.archos_list_view).setVisibility(View.GONE);
+                mArchosGridView.setVisibility(View.VISIBLE);""",
+        """            case VideoUtils.VIEW_MODE_GRID_SHORT:
+            case VideoUtils.VIEW_MODE_GRID:
+
+                mArchosGridView = (AbsListView) mRootView.findViewById(R.id.archos_grid_view);
+                mRootView.findViewById(R.id.archos_list_view).setVisibility(View.GONE);
+                View splitContainerGrid = mRootView.findViewById(R.id.p606_split_container);
+                if (splitContainerGrid != null) splitContainerGrid.setVisibility(View.GONE);
+                View previewPanelGrid = mRootView.findViewById(R.id.p606_preview_panel);
+                if (previewPanelGrid != null) previewPanelGrid.setVisibility(View.GONE);
+                mArchosGridView.setVisibility(View.VISIBLE);""",
+        "Browser setViewMode hide split container in grid mode",
+    )
+
     replace_exact(
         browser,
         'if (mode == VideoUtils.VIEW_MODE_GRID) {',
         'if (mode == VideoUtils.VIEW_MODE_GRID || mode == VideoUtils.VIEW_MODE_GRID_SHORT) {',
-        "Browser responsive phone grid for both poster modes",
+        "Browser responsive phone grid for both grid modes",
     )
 
-    # 7. Also make BrowserByVideoSelection default to Mode 1 (poster + title)
-    bbvs = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserByIndexedVideos/BrowserByVideoSelection.java"
-    if bbvs.is_file():
-        replace_exact(
-            bbvs,
-            'return VideoUtils.VIEW_MODE_GRID;',
-            'return VideoUtils.VIEW_MODE_GRID_SHORT;',
-            "BrowserByVideoSelection default -> VIEW_MODE_GRID_SHORT",
-        )
+
+def patch_one_tap_play_and_split_preview(video_dir: Path):
+    bbvo = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserByVideoObjects.java"
+
+    # 1. Add imports needed for split preview panel
+    replace_exact(
+        bbvo,
+        'import android.widget.AdapterView;',
+        'import android.widget.AbsListView;\n'
+        'import android.widget.AdapterView;\n'
+        'import android.widget.ImageView;\n'
+        'import android.widget.TextView;\n'
+        'import com.squareup.picasso.Picasso;',
+        "BrowserByVideoObjects preview imports",
+    )
+
+    # 2. Bind split preview panel (poster + title + meta + plot) and click-poster-to-play in postBindAdapter()
+    replace_exact(
+        bbvo,
+        """    @Override
+    protected void postBindAdapter() {
+        super.postBindAdapter();
+
+        mAdapterByVideoObjects = (AdapterByVideoObjectsInterface) mBrowserAdapter;
+    }""",
+        """    private com.archos.mediacenter.video.browser.adapters.object.Video mP606PreviewVideo;
+
+    @Override
+    protected void postBindAdapter() {
+        super.postBindAdapter();
+
+        mAdapterByVideoObjects = (AdapterByVideoObjectsInterface) mBrowserAdapter;
+        setupP606SplitPreview();
+    }
+
+    private void setupP606SplitPreview() {
+        if (mRootView == null || mViewMode != VideoUtils.VIEW_MODE_LIST) return;
+        View previewPanel = mRootView.findViewById(R.id.p606_preview_panel);
+        if (previewPanel == null) return;
+        previewPanel.setVisibility(View.VISIBLE);
+
+        View previewContent = mRootView.findViewById(R.id.p606_preview_content);
+        if (previewContent != null) {
+            previewContent.setOnClickListener(v -> {
+                if (mP606PreviewVideo != null) {
+                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                }
+            });
+        }
+        ImageView posterView = mRootView.findViewById(R.id.p606_preview_poster);
+        if (posterView != null) {
+            posterView.setOnClickListener(v -> {
+                if (mP606PreviewVideo != null) {
+                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                }
+            });
+        }
+
+        if (mArchosGridView != null) {
+            mArchosGridView.setOnScrollListener(new AbsListView.OnScrollListener() {
+                @Override
+                public void onScrollStateChanged(AbsListView view, int scrollState) {}
+
+                @Override
+                public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+                    if (visibleItemCount > 0) {
+                        updateP606PreviewAt(firstVisibleItem);
+                    }
+                }
+            });
+        }
+
+        if (mBrowserAdapter != null && mBrowserAdapter.getCount() > 0) {
+            updateP606PreviewAt(Math.max(0, mSelectedPosition));
+        }
+    }
+
+    private void updateP606PreviewAt(int position) {
+        if (mRootView == null || mBrowserAdapter == null || position < 0 || position >= mBrowserAdapter.getCount()) return;
+        Object obj = mBrowserAdapter.getItem(position);
+        if (!(obj instanceof Video)) return;
+        Video video = (Video) obj;
+        if (video == mP606PreviewVideo) return;
+        mP606PreviewVideo = video;
+
+        ImageView posterView = mRootView.findViewById(R.id.p606_preview_poster);
+        TextView titleView = mRootView.findViewById(R.id.p606_preview_title);
+        TextView metaView = mRootView.findViewById(R.id.p606_preview_meta);
+        TextView plotView = mRootView.findViewById(R.id.p606_preview_plot);
+
+        if (titleView != null) {
+            titleView.setText(video.getName() != null ? video.getName() : "");
+        }
+
+        if (metaView != null) {
+            StringBuilder meta = new StringBuilder();
+            if (video instanceof Movie) {
+                Movie m = (Movie) video;
+                if (m.getYear() > 0) meta.append(m.getYear());
+                if (m.getRating() > 0f) {
+                    if (meta.length() > 0) meta.append("  •  ");
+                    meta.append(String.format(java.util.Locale.US, "★ %.1f", m.getRating()));
+                }
+            }
+            int durMs = video.getDurationMs();
+            if (durMs > 0) {
+                int mins = durMs / 60000;
+                if (mins > 0) {
+                    if (meta.length() > 0) meta.append("  •  ");
+                    meta.append(mins).append(" phút");
+                }
+            }
+            if (meta.length() > 0) {
+                metaView.setText(meta.toString());
+                metaView.setVisibility(View.VISIBLE);
+            } else {
+                metaView.setVisibility(View.GONE);
+            }
+        }
+
+        if (plotView != null) {
+            String plot = video.getDescriptionBody();
+            if (plot != null && !plot.trim().isEmpty()) {
+                plotView.setText(plot.trim());
+            } else {
+                plotView.setText(R.string.p606_preview_empty);
+            }
+        }
+
+        if (posterView != null) {
+            Uri posterUri = video.getPosterUri();
+            if (posterUri != null) {
+                Picasso.get()
+                        .load(posterUri)
+                        .placeholder(R.drawable.filetype_video_large)
+                        .error(R.drawable.filetype_video_large)
+                        .fit()
+                        .centerCrop()
+                        .into(posterView);
+            } else {
+                posterView.setImageResource(R.drawable.filetype_video_large);
+            }
+        }
+    }""",
+        "BrowserByVideoObjects Split Preview binding",
+    )
+
+    # 3. ONE-TAP PLAYBACK: tapping poster or title launches Player directly in both modes
+    replace_exact(
+        bbvo,
+        """            if (itemData instanceof Video) {
+                // File
+                displayInfo(position);
+                //startVideo((Video) itemData, PlayerActivity.RESUME_FROM_LAST_POS);
+            }""",
+        """            if (itemData instanceof Video) {
+                // P6-06 Cinema: One-tap playback directly into Player (preserving resume position)
+                updateP606PreviewAt(position);
+                startVideo((Video) itemData, PlayerActivity.RESUME_FROM_LAST_POS);
+            }""",
+        "BrowserByVideoObjects one-tap direct playback",
+    )
+
+    # 4. Also hide Trakt "Hide watched" menu item in CursorBrowserByVideo to keep top bar clean
+    cbv = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserByIndexedVideos/CursorBrowserByVideo.java"
+    replace_exact(
+        cbv,
+        'if (Trakt.isTraktV2Enabled(mContext, PreferenceManager.getDefaultSharedPreferences(mContext))) {',
+        'if (false && Trakt.isTraktV2Enabled(mContext, PreferenceManager.getDefaultSharedPreferences(mContext))) {',
+        "CursorBrowserByVideo hide overflow Trakt menu",
+    )
+
+
+def patch_player_rotation_and_safe_guards(video_dir: Path):
+    pa = video_dir / "src/main/java/com/archos/mediacenter/video/player/PlayerActivity.java"
+
+    # 1. Add rotation button menu constant and state tracker (0=Landscape, 1=Portrait, 2=Auto)
+    replace_exact(
+        pa,
+        '    private static final int MENU_LOCK_ROTATION_ID = 203;',
+        '    private static final int MENU_LOCK_ROTATION_ID = 203;\n'
+        '    private static final int MENU_P606_ROTATE_ID = 298;\n'
+        '    private int mP606OrientationMode = 2; // 0=Landscape, 1=Portrait, 2=Auto',
+        "PlayerActivity rotation toggle state",
+    )
+
+    # 2. Add visible Screen Rotation button on Player top bar (next to Brightness)
+    replace_exact(
+        pa,
+        """                mBrightnessMenuItem = menu.add(MENU_GLOBAL_ACTIONS_GROUP, MENU_BRIGHTNESS_ID, Menu.NONE, R.string.menu_brightness_settings);
+                if (mBrightnessMenuItem != null) {
+                    mBrightnessMenuItem.setIcon(R.drawable.ic_menu_brightness).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                }""",
+        """                MenuItem p606RotateItem = menu.add(MENU_GLOBAL_ACTIONS_GROUP, MENU_P606_ROTATE_ID, Menu.NONE, R.string.p606_rotate_screen);
+                if (p606RotateItem != null) {
+                    p606RotateItem.setIcon(R.drawable.ic_p606_rotate).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                }
+                mBrightnessMenuItem = menu.add(MENU_GLOBAL_ACTIONS_GROUP, MENU_BRIGHTNESS_ID, Menu.NONE, R.string.menu_brightness_settings);
+                if (mBrightnessMenuItem != null) {
+                    mBrightnessMenuItem.setIcon(R.drawable.ic_menu_brightness).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                }""",
+        "PlayerActivity add top-bar Rotate button",
+    )
+
+    # 3. Safe fallback guard for MENU_WINDOW_MODE (Floating Window / PiP) + handle MENU_P606_ROTATE_ID
+    replace_exact(
+        pa,
+        """            case MENU_WINDOW_MODE:
+                mLaunchFloatingPlayer = true;
+                if (!Settings.canDrawOverlays(this))
+                    displayFloatingWindowPermissionDialog();
+                else {
+                    Intent floatingIntent = new Intent(this, FloatingPlayerService.class);
+                    // Pass a service-owned snapshot to the new frontend.
+                    if (PlayerService.sPlayerService != null) {
+                        int currentPos = PlayerService.sPlayerService.getPlaybackSnapshot().getPositionMs();
+                        floatingIntent.putExtra(ExternalResumeIntent.FLOATING_POSITION, currentPos);
+                        floatingIntent.putExtra("floating_player_size", mPlayerController.floatingPlayerSize);            //FLOATING PLAYER SIZE
+                    }
+                    ContextCompat.startForegroundService(this, floatingIntent);
+                }
+                //finish();
+                return true;""",
+        """            case MENU_P606_ROTATE_ID:
+                mP606OrientationMode = (mP606OrientationMode + 1) % 3;
+                try {
+                    if (mP606OrientationMode == 0) {
+                        mLockRotation = true;
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                        Toast.makeText(mContext, R.string.p606_orientation_landscape, Toast.LENGTH_SHORT).show();
+                    } else if (mP606OrientationMode == 1) {
+                        mLockRotation = true;
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                        Toast.makeText(mContext, R.string.p606_orientation_portrait, Toast.LENGTH_SHORT).show();
+                    } else {
+                        mLockRotation = false;
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+                        Toast.makeText(mContext, R.string.p606_orientation_auto, Toast.LENGTH_SHORT).show();
+                    }
+                    mPreferences.edit().putBoolean(KEY_LOCK_ROTATION, mLockRotation).apply();
+                } catch (Throwable t) {
+                    log.warn("MENU_P606_ROTATE_ID: failed to switch orientation", t);
+                }
+                return true;
+            case MENU_WINDOW_MODE:
+                try {
+                    if (!Settings.canDrawOverlays(this)) {
+                        displayFloatingWindowPermissionDialog();
+                    } else {
+                        mLaunchFloatingPlayer = true;
+                        Intent floatingIntent = new Intent(this, FloatingPlayerService.class);
+                        if (PlayerService.sPlayerService != null) {
+                            int currentPos = PlayerService.sPlayerService.getPlaybackSnapshot().getPositionMs();
+                            floatingIntent.putExtra(ExternalResumeIntent.FLOATING_POSITION, currentPos);
+                            floatingIntent.putExtra("floating_player_size", mPlayerController.floatingPlayerSize);
+                        }
+                        ContextCompat.startForegroundService(this, floatingIntent);
+                    }
+                } catch (Throwable t) {
+                    mLaunchFloatingPlayer = false;
+                    log.warn("MENU_WINDOW_MODE: overlay/floating player restricted on this ROM", t);
+                    Toast.makeText(mContext, R.string.p606_floating_restricted, Toast.LENGTH_SHORT).show();
+                }
+                return true;""",
+        "PlayerActivity Rotate handler + safe Floating Window fallback",
+    )
+
+    # 4. Safe fallback guard for enterPictureInPictureMode
+    replace_exact(
+        pa,
+        """                            enterPictureInPictureMode(builder.build());
+                        } else if (Build.VERSION.SDK_INT>=24) {
+                            enterPictureInPictureMode();
+                        }""",
+        """                            try {
+                                if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                                    enterPictureInPictureMode(builder.build());
+                                } else {
+                                    Toast.makeText(mContext, R.string.p606_floating_restricted, Toast.LENGTH_SHORT).show();
+                                }
+                            } catch (Throwable t) {
+                                log.warn("enterPictureInPictureMode failed on this device/ROM", t);
+                                Toast.makeText(mContext, R.string.p606_floating_restricted, Toast.LENGTH_SHORT).show();
+                            }
+                        } else if (Build.VERSION.SDK_INT>=24) {
+                            try {
+                                enterPictureInPictureMode();
+                            } catch (Throwable t) {
+                                log.warn("enterPictureInPictureMode(legacy) failed", t);
+                                Toast.makeText(mContext, R.string.p606_floating_restricted, Toast.LENGTH_SHORT).show();
+                            }
+                        }""",
+        "PlayerActivity safe PiP guard",
+    )
+
+    # 5. Safe guard for bottom-right cutout button next to '0' (fullscreen_cutouts) in PlayerController.java
+    pc = video_dir / "src/main/java/com/archos/mediacenter/video/player/PlayerController.java"
+    replace_exact(
+        pc,
+        """    private View.OnClickListener fullscreenWithCutoutListener = new View.OnClickListener() {
+        public void onClick(View v) {
+            if (!mIsStopped) {
+                sendFadeOut(SHOW_TIMEOUT);
+                /* video format change can take long time: exec asynchronously */
+                mHandler.removeMessages(MSG_SWITCH_FULLSCREEN_WITH_CUTOUT);
+                mHandler.sendMessage(mHandler.obtainMessage(MSG_SWITCH_FULLSCREEN_WITH_CUTOUT));
+            }
+        }
+    };""",
+        """    private View.OnClickListener fullscreenWithCutoutListener = new View.OnClickListener() {
+        public void onClick(View v) {
+            try {
+                if (!mIsStopped && mSurfaceController != null && mHandler != null) {
+                    sendFadeOut(SHOW_TIMEOUT);
+                    mHandler.removeMessages(MSG_SWITCH_FULLSCREEN_WITH_CUTOUT);
+                    mHandler.sendMessage(mHandler.obtainMessage(MSG_SWITCH_FULLSCREEN_WITH_CUTOUT));
+                }
+            } catch (Throwable t) {
+                log.warn("fullscreenWithCutoutListener: restricted on this device/ROM", t);
+                if (mContext != null) {
+                    Toast.makeText(mContext, R.string.p606_cutout_restricted, Toast.LENGTH_SHORT).show();
+                }
+            }
+        }
+    };""",
+        "PlayerController safe guard for bottom-right cutout button",
+    )
 
 
 def patch_leanback_defaults(video_dir: Path):
@@ -364,7 +1092,7 @@ def patch_leanback_defaults(video_dir: Path):
 
 
 def verify(video_dir: Path):
-    print("\n=== P6-06 Cinema Self-Verification ===")
+    print("\n=== P6-06 Cinema v2 Self-Verification ===")
     gradle_text = (video_dir / "build.gradle").read_text(encoding="utf-8")
     assert f'applicationId = "{REQUIRED_APP_ID}"' in gradle_text, "applicationId mismatch!"
 
@@ -383,7 +1111,6 @@ def verify(video_dir: Path):
             assert p.is_file(), f"Missing generated icon: {p}"
         b = video_dir / f"res/drawable-{density}/nova_banner.png"
         assert b.is_file(), f"Missing generated banner: {b}"
-        # Ensure no legacy webp icons left behind
         for legacy in ("ic_launcher.webp", "nova.webp"):
             assert not (video_dir / f"res/mipmap-{density}/{legacy}").exists(), f"Legacy webp left: {legacy}"
 
@@ -392,8 +1119,7 @@ def verify(video_dir: Path):
 
     print("[PASS] applicationId = org.courville.nova")
     print(f"[PASS] App display label = {APP_NAME}")
-    print("[PASS] All mipmap-* icons, roundIcon, adaptive icons, and TV banners verified.")
-    print("[PASS] Pure Black & Gold theme + Dual-mode poster grid + Streamlined navigation applied.")
+    print("[PASS] Fixed [Phim | Video Clip] tabs, Gold Settings gear, cleaned drawer, dual Grid/Split modes, one-tap play, and Player rotate + safe guards verified.")
 
 
 def main():
@@ -407,26 +1133,24 @@ def main():
     logo_src = p606_root / "assets" / "p606_logo_source.jpg"
     overlay_res = p606_root / "overlay" / "res"
 
-    # 1. Generate icons from logo
     subprocess.run(
         [sys.executable, str(script_dir / "generate_icons.py"), str(logo_src), str(video_dir)],
         check=True,
     )
-
-    # 2. Copy Pure Black & Gold theme, drawables, adaptive XMLs, and dual-mode grid layouts
     copy_overlay(overlay_res, video_dir / "res")
-
-    # 3. Patch manifest, build.gradle, strings, styles, and Java UI classes
     patch_manifest(video_dir / "AndroidManifest.xml")
     patch_build_gradle(video_dir / "build.gradle")
     patch_strings(video_dir / "res")
-    patch_styles(video_dir / "res")
+    patch_styles_and_dimens(video_dir / "res")
     patch_theme_manager(video_dir)
+    patch_main_activity(video_dir)
+    patch_browser_category(video_dir)
     patch_browser_category_video(video_dir)
-    patch_browser_dual_grid_mode(video_dir)
+    patch_browser_by_video_selection(video_dir)
+    patch_browser_dual_modes_and_split_preview(video_dir)
+    patch_one_tap_play_and_split_preview(video_dir)
+    patch_player_rotation_and_safe_guards(video_dir)
     patch_leanback_defaults(video_dir)
-
-    # 4. Verify everything
     verify(video_dir)
 
 

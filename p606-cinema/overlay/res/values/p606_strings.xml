@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="p606_tab_movies">Phim</string>
+    <string name="p606_tab_clips">Video Clip</string>
+    <string name="p606_settings_section">Cài đặt &amp; Quản lý</string>
+    <string name="p606_settings_menu">Cài đặt</string>
+    <string name="p606_view_mode_toggle">Đổi chế độ hiển thị</string>
+    <string name="p606_preview_empty">Chạm phim hoặc poster để phát ngay</string>
+    <string name="p606_rotate_screen">Xoay màn hình</string>
+    <string name="p606_orientation_landscape">Màn hình: Ngang</string>
+    <string name="p606_orientation_portrait">Màn hình: Dọc</string>
+    <string name="p606_orientation_auto">Màn hình: Tự động</string>
+    <string name="p606_floating_restricted">Thiết bị hạn chế chế độ cửa sổ nổi / PiP</string>
+    <string name="p606_cutout_restricted">Thiết bị không hỗ trợ thay đổi chế độ tai thỏ</string>
+</resources>
