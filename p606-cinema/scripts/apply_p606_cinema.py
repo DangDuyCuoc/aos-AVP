@@ -367,6 +367,24 @@ def patch_main_activity(video_dir: Path):
 def patch_browser_category(video_dir: Path):
     bc = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserCategory.java"
 
+    # 0. Always start on default tab (P6-06 Cinema / Movies) on fresh launch instead of restoring last SMB/settings screen
+    replace_exact(
+        bc,
+        """        }else{
+            mSelectedItemId = mPreferences.getInt(PREFERENCE_LAST_FRAGMENT, getDefaultId());
+            lastPath = PreferenceManager.getDefaultSharedPreferences(getContext()).getString(PREFERENCE_LAST_PATH, null);
+            if(!checkAvailability(mSelectedItemId, lastPath))
+                mSelectedItemId = getDefaultId();
+
+        }""",
+        """        }else{
+            // P6-06 Cinema: always launch directly into the P6-06 Cinema (Movies) tab
+            mSelectedItemId = getDefaultId();
+            lastPath = null;
+        }""",
+        "BrowserCategory always launch on P6-06 Cinema tab",
+    )
+
     # 1. Remove entire Library section from Drawer (Phim / Recently Added / Non-scraped moved to top tabs)
     replace_exact(
         bc,
@@ -801,21 +819,32 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         }
 
         if (mArchosGridView != null) {
-            mArchosGridView.setOnScrollListener(new AbsListView.OnScrollListener() {
+            mArchosGridView.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override
-                public void onScrollStateChanged(AbsListView view, int scrollState) {}
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    updateP606PreviewAt(position);
+                }
 
                 @Override
-                public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
-                    if (visibleItemCount > 0) {
-                        updateP606PreviewAt(firstVisibleItem);
-                    }
+                public void onNothingSelected(AdapterView<?> parent) {}
+            });
+        }
+
+        View playHint = mRootView.findViewById(R.id.p606_preview_play_hint);
+        if (playHint != null) {
+            playHint.setOnClickListener(v -> {
+                if (mP606PreviewVideo != null) {
+                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
                 }
             });
         }
 
         if (mBrowserAdapter != null && mBrowserAdapter.getCount() > 0) {
-            updateP606PreviewAt(Math.max(0, mSelectedPosition));
+            int initPos = Math.max(0, Math.min(mSelectedPosition, mBrowserAdapter.getCount() - 1));
+            updateP606PreviewAt(initPos);
+            if (mArchosGridView != null) {
+                mArchosGridView.setItemChecked(initPos, true);
+            }
         }
     }
 
@@ -824,13 +853,15 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         Object obj = mBrowserAdapter.getItem(position);
         if (!(obj instanceof Video)) return;
         Video video = (Video) obj;
-        if (video == mP606PreviewVideo) return;
         mP606PreviewVideo = video;
 
         ImageView posterView = mRootView.findViewById(R.id.p606_preview_poster);
         TextView titleView = mRootView.findViewById(R.id.p606_preview_title);
         TextView metaView = mRootView.findViewById(R.id.p606_preview_meta);
         TextView plotView = mRootView.findViewById(R.id.p606_preview_plot);
+        View subIcon = mRootView.findViewById(R.id.p606_preview_sub_icon);
+        View netIcon = mRootView.findViewById(R.id.p606_preview_net_icon);
+        View bmIcon = mRootView.findViewById(R.id.p606_preview_bm_icon);
 
         if (titleView != null) {
             titleView.setText(video.getName() != null ? video.getName() : "");
@@ -862,6 +893,16 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             }
         }
 
+        if (subIcon != null) {
+            subIcon.setVisibility(video.hasSubs() ? View.VISIBLE : View.GONE);
+        }
+        if (netIcon != null) {
+            netIcon.setVisibility(!video.isLocalFile() ? View.VISIBLE : View.GONE);
+        }
+        if (bmIcon != null) {
+            bmIcon.setVisibility(video.getResumeMs() > 0 ? View.VISIBLE : View.GONE);
+        }
+
         if (plotView != null) {
             String plot = video.getDescriptionBody();
             if (plot != null && !plot.trim().isEmpty()) {
@@ -889,7 +930,7 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         "BrowserByVideoObjects Split Preview binding",
     )
 
-    # 3. ONE-TAP PLAYBACK: tapping poster or title launches Player directly in both modes
+    # 3. Mode 1 (Grid): One-tap direct playback. Mode 2 (Split): Left rail selects & previews on right; tap right panel to play.
     replace_exact(
         bbvo,
         """            if (itemData instanceof Video) {
@@ -898,14 +939,36 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
                 //startVideo((Video) itemData, PlayerActivity.RESUME_FROM_LAST_POS);
             }""",
         """            if (itemData instanceof Video) {
-                // P6-06 Cinema: One-tap playback directly into Player (preserving resume position)
-                updateP606PreviewAt(position);
-                startVideo((Video) itemData, PlayerActivity.RESUME_FROM_LAST_POS);
+                if (mViewMode == VideoUtils.VIEW_MODE_LIST && mRootView != null && mRootView.findViewById(R.id.p606_preview_panel) != null) {
+                    // Mode 2 (Split): tapping left poster rail selects and updates right info panel (tap right panel to play)
+                    updateP606PreviewAt(position);
+                    if (mArchosGridView != null) {
+                        mArchosGridView.setItemChecked(position, true);
+                    }
+                } else {
+                    // Mode 1 (Grid): one-tap direct playback into Player
+                    startVideo((Video) itemData, PlayerActivity.RESUME_FROM_LAST_POS);
+                }
             }""",
-        "BrowserByVideoObjects one-tap direct playback",
+        "BrowserByVideoObjects Mode 1 one-tap play & Mode 2 select-to-preview",
     )
 
-    # 4. Also hide Trakt "Hide watched" menu item in CursorBrowserByVideo to keep top bar clean
+    # 4. Use vertical 2:3 poster thumbnail dimensions in AdapterDefaultValuesList so left rail posters are never stretched horizontally
+    advl = video_dir / "src/main/java/com/archos/mediacenter/video/browser/adapters/AdapterDefaultValuesList.java"
+    replace_exact(
+        advl,
+        """        return new int[] {
+                res.getDimensionPixelSize(R.dimen.video_list_thumbnail_height),
+                res.getDimensionPixelSize(R.dimen.video_list_thumbnail_width)
+        };""",
+        """        return new int[] {
+                res.getDimensionPixelSize(R.dimen.video_grid_poster_height),
+                res.getDimensionPixelSize(R.dimen.video_grid_poster_width)
+        };""",
+        "AdapterDefaultValuesList vertical 2:3 poster dimensions",
+    )
+
+    # 5. Also hide Trakt "Hide watched" menu item in CursorBrowserByVideo to keep top bar clean
     cbv = video_dir / "src/main/java/com/archos/mediacenter/video/browser/BrowserByIndexedVideos/CursorBrowserByVideo.java"
     replace_exact(
         cbv,
