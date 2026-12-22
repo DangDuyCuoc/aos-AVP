@@ -1985,21 +1985,7 @@ def patch_sony_bravia_audiotrack_singleton(video_dir: Path):
         print(f"[P6-06] Warning: {at_c} not found, skipping Sony AudioTrack singleton patch")
         return
 
-    # 1. Include Android system properties header & add singleton fields + helper functions
-    replace_exact(
-        at_c,
-        """#include <pthread.h>
-#include <math.h>
-#include <time.h>""",
-        """#include <pthread.h>
-#include <math.h>
-#include <time.h>
-#include <string.h>
-#include <strings.h>
-#include <sys/system_properties.h>""",
-        "audio_interface_audiotrack_java includes for SONY_FIX",
-    )
-
+    # 1. Add singleton fields + helper functions (declare __system_property_get directly to avoid stdbool.h conflict with 'typedef unsigned char bool')
     replace_exact(
         at_c,
         """	AUDIO_PRESENTATION_SNAPSHOT presentation_snapshot;
@@ -2011,6 +1997,8 @@ def patch_sony_bravia_audiotrack_singleton(video_dir: Path):
 	size_t sony_downmix_cap;
 };
 
+extern int __system_property_get(const char *name, char *value);
+
 // SONY_FIX: Sony Bravia 2015 (Android 8.0 API 26) leaks ~60KB cblk in audioserver on every AudioTrack.release().
 // Reuse a single global Stereo PCM 16-bit AudioTrack for the lifetime of the process (never call release()).
 static pthread_mutex_t g_sony_at_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -2018,14 +2006,28 @@ static jobject g_shared_audiotrack = NULL;
 static size_t g_shared_audiotrack_buf_size = 0;
 static int g_shared_audiotrack_rate = 48000;
 
+static int sony_str_contains_sony(const char *s)
+{
+	if (!s) return 0;
+	for (; *s; s++) {
+		if ((s[0] == 's' || s[0] == 'S') &&
+		    (s[1] == 'o' || s[1] == 'O') &&
+		    (s[2] == 'n' || s[2] == 'N') &&
+		    (s[3] == 'y' || s[3] == 'Y')) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static int sony_singleton_audiotrack_enabled(void)
 {
 	static int cached = -1;
 	if (cached != -1) return cached;
 	int api = device_get_android_api();
-	char mfg[PROP_VALUE_MAX] = {0};
+	char mfg[96] = {0};
 	__system_property_get("ro.product.manufacturer", mfg);
-	if (api == 26 && (strncasecmp(mfg, "Sony", 4) == 0 || strcasestr(mfg, "sony") != NULL)) {
+	if (api == 26 && sony_str_contains_sony(mfg)) {
 		cached = 1;
 		serprintf("SONY_FIX: Enabled singleton AudioTrack mode (manufacturer=%s api=%d)\\n", mfg, api);
 	} else {
