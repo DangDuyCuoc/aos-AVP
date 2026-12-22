@@ -1979,32 +1979,42 @@ def patch_noscrape_folder_support(video_dir: Path):
 
 def patch_sony_bravia_audiotrack_singleton(video_dir: Path):
     """Fix Sony Bravia 2015 (Android 8.0 API 26) AudioTrack.release() cblk leak (Error -12 NO_MEMORY)
-    by reusing a single global Stereo PCM 16-bit AudioTrack with inline multichannel downmix & setPlaybackRate."""
+    using a reusable Multi-Format AudioTrack Pool (PCM Stereo/5.1 + Passthrough AC3/EAC3/DTS/IEC61937)
+    so Sony Muteki / AVR 5.1/7.1 passthrough stays 100% intact while NEVER calling AudioTrack.release()."""
     at_c = video_dir.parent / "native/avos/Source/audio_interface_audiotrack_java.c"
     if not at_c.exists():
-        print(f"[P6-06] Warning: {at_c} not found, skipping Sony AudioTrack singleton patch")
+        print(f"[P6-06] Warning: {at_c} not found, skipping Sony AudioTrack pool patch")
         return
 
-    # 1. Add singleton fields + helper functions (declare __system_property_get directly to avoid stdbool.h conflict with 'typedef unsigned char bool')
+    # 1. Add pool slot field to struct audio_ctx + global reusable multi-format AudioTrack pool
     replace_exact(
         at_c,
         """	AUDIO_PRESENTATION_SNAPSHOT presentation_snapshot;
 };""",
         """	AUDIO_PRESENTATION_SNAPSHOT presentation_snapshot;
-	int sony_singleton_active;
-	int sony_input_channels;
-	int16_t *sony_downmix_buf;
-	size_t sony_downmix_cap;
+	int sony_pool_slot; // >= 0 when borrowing a reusable pooled AudioTrack (NEVER release!)
 };
 
 extern int __system_property_get(const char *name, char *value);
 
 // SONY_FIX: Sony Bravia 2015 (Android 8.0 API 26) leaks ~60KB cblk in audioserver on every AudioTrack.release().
-// Reuse a single global Stereo PCM 16-bit AudioTrack for the lifetime of the process (never call release()).
+// Keep a small reusable pool (max 6 slots: PCM Stereo, IEC61937, AC3, EAC3, DTS, PCM 5.1) for the process lifetime.
+// Tracks are paused+flushed+stopped when closed and reused on subsequent playbacks (AudioTrack.release() is NEVER called).
+#define SONY_POOL_MAX 6
+typedef struct {
+	jobject obj;
+	int passthrough;
+	int track_format;
+	uint32_t track_chanmask;
+	int created_rate;
+	int current_rate;
+	size_t buf_size;
+	int in_use;
+} sony_at_slot_t;
+
 static pthread_mutex_t g_sony_at_mutex = PTHREAD_MUTEX_INITIALIZER;
-static jobject g_shared_audiotrack = NULL;
-static size_t g_shared_audiotrack_buf_size = 0;
-static int g_shared_audiotrack_rate = 48000;
+static sony_at_slot_t g_sony_pool[SONY_POOL_MAX];
+static int g_sony_pool_count = 0;
 
 static int sony_str_contains_sony(const char *s)
 {
@@ -2029,73 +2039,40 @@ static int sony_singleton_audiotrack_enabled(void)
 	__system_property_get("ro.product.manufacturer", mfg);
 	if (api == 26 && sony_str_contains_sony(mfg)) {
 		cached = 1;
-		serprintf("SONY_FIX: Enabled singleton AudioTrack mode (manufacturer=%s api=%d)\\n", mfg, api);
+		serprintf("SONY_FIX: Enabled multi-format AudioTrack pool (max=%d, manufacturer=%s api=%d)\\n", SONY_POOL_MAX, mfg, api);
 	} else {
 		cached = 0;
 	}
 	return cached;
 }
 
-static inline int16_t sony_clamp16(int32_t v)
+static int sony_pool_find_slot(int passthrough, int track_format, uint32_t track_chanmask, int rate)
 {
-	if (v > 32767) return 32767;
-	if (v < -32768) return -32768;
-	return (int16_t)v;
-}
-
-// Fast ITU-R BS.775 inline downmix from N-channel 16-bit PCM to 2-channel Stereo 16-bit PCM
-static void sony_downmix_pcm16_to_stereo(const int16_t *in, int16_t *out, size_t num_frames, int in_ch)
-{
-	for (size_t i = 0; i < num_frames; i++) {
-		const int16_t *f = in + i * (size_t)in_ch;
-		int32_t l = 0, r = 0;
-		switch (in_ch) {
-		case 1:
-			l = f[0];
-			r = f[0];
-			break;
-		case 3: // L, R, LFE (or C)
-			l = f[0] + ((f[2] * 707) / 1000);
-			r = f[1] + ((f[2] * 707) / 1000);
-			break;
-		case 4: // FL, FR, BL, BR
-			l = f[0] + ((f[2] * 707) / 1000);
-			r = f[1] + ((f[3] * 707) / 1000);
-			break;
-		case 5: // FL, FR, FC, BL, BR
-			l = f[0] + ((f[2] * 707) / 1000) + ((f[3] * 707) / 1000);
-			r = f[1] + ((f[2] * 707) / 1000) + ((f[4] * 707) / 1000);
-			break;
-		case 6: // 5.1: FL, FR, FC, LFE, BL/SL, BR/SR
-			l = f[0] + ((f[2] * 707) / 1000) + ((f[4] * 707) / 1000);
-			r = f[1] + ((f[2] * 707) / 1000) + ((f[5] * 707) / 1000);
-			break;
-		case 7: // 6.1: FL, FR, FC, LFE, BC, SL, SR
-			l = f[0] + ((f[2] * 707) / 1000) + ((f[4] * 500) / 1000) + ((f[5] * 707) / 1000);
-			r = f[1] + ((f[2] * 707) / 1000) + ((f[4] * 500) / 1000) + ((f[6] * 707) / 1000);
-			break;
-		case 8: // 7.1: FL, FR, FC, LFE, BL, BR, SL, SR
-			l = f[0] + ((f[2] * 707) / 1000) + ((f[4] * 707) / 1000) + ((f[6] * 707) / 1000);
-			r = f[1] + ((f[2] * 707) / 1000) + ((f[5] * 707) / 1000) + ((f[7] * 707) / 1000);
-			break;
-		default:
-			l = f[0];
-			r = (in_ch >= 2) ? f[1] : f[0];
-			break;
-		}
-		// Mild headroom scaling when mixing >2 channels to prevent clipping
-		if (in_ch > 2) {
-			l = (l * 800) / 1000;
-			r = (r * 800) / 1000;
-		}
-		out[i * 2]     = sony_clamp16(l);
-		out[i * 2 + 1] = sony_clamp16(r);
+	for (int i = 0; i < g_sony_pool_count; i++) {
+		sony_at_slot_t *s = &g_sony_pool[i];
+		if (!s->obj || s->in_use) continue;
+		if (s->passthrough != passthrough) continue;
+		if (s->track_format != track_format) continue;
+		if (s->track_chanmask != track_chanmask) continue;
+		// PCM slots can adapt sample rate via setPlaybackRate(); compressed passthrough must match carrier rate.
+		if (passthrough != 0 && s->created_rate != rate) continue;
+		return i;
 	}
+	return -1;
 }""",
-        "audio_interface_audiotrack_java SONY_FIX singleton state & downmix",
+        "audio_interface_audiotrack_java SONY_FIX multi-format pool state",
     )
 
-    # 2. audiotrack_close: NEVER call AudioTrack.release() or DeleteGlobalRef(g_shared_audiotrack) on Sony API 26
+    # 2. Initialize sony_pool_slot = -1 in audiotrack_open
+    replace_exact(
+        at_c,
+        """	at->in_error_recovery = 0;""",
+        """	at->in_error_recovery = 0;
+	at->sony_pool_slot = -1;""",
+        "audiotrack_open init sony_pool_slot",
+    )
+
+    # 3. audiotrack_close: NEVER call AudioTrack.release() on pooled tracks; pause+flush+stop and return to pool
     replace_exact(
         at_c,
         """		audiotrack_observe_route(at, 0);
@@ -2103,233 +2080,176 @@ static void sony_downmix_pcm16_to_stereo(const int16_t *in, int16_t *out, size_t
 		(*at->env)->DeleteGlobalRef(at->env, at->obj);
 		at->obj = NULL;  // Prevent use-after-free""",
         """		audiotrack_observe_route(at, 0);
-		if (at->sony_singleton_active) {
+		if (at->sony_pool_slot >= 0 && at->sony_pool_slot < g_sony_pool_count) {
 			pthread_mutex_lock(&g_sony_at_mutex);
 			call_void_method(at, "pause", "()V");
 			call_void_method(at, "flush", "()V");
-			serprintf("SONY_FIX: Skipping AudioTrack.release(), flushed only (obj=%p)\\n", at->obj);
+			call_void_method(at, "stop", "()V");
+			g_sony_pool[at->sony_pool_slot].in_use = 0;
+			serprintf("SONY_FIX: Skipping AudioTrack.release(), flushed & stopped pooled slot[%d] (obj=%p)\\n",
+				at->sony_pool_slot, at->obj);
 			at->obj = NULL;
-			at->sony_singleton_active = 0;
+			at->sony_pool_slot = -1;
 			pthread_mutex_unlock(&g_sony_at_mutex);
 		} else {
 			call_void_method(at, "release", "()V");
 			(*at->env)->DeleteGlobalRef(at->env, at->obj);
 			at->obj = NULL;  // Prevent use-after-free
-		}
-		if (at->sony_downmix_buf) {
-			free(at->sony_downmix_buf);
-			at->sony_downmix_buf = NULL;
-			at->sony_downmix_cap = 0;
 		}""",
-        "audiotrack_close skip AudioTrack.release() on Sony API 26",
+        "audiotrack_close return pooled track without release()",
     )
 
-    # 3. audiotrack_update_latency: use 4-byte stereo hardware frame size for app_latency in singleton mode
+    # 4. audiotrack_set_output_params: return existing pooled track before reinit, and reuse matching pool slot if available
     replace_exact(
         at_c,
-        """	uint32_t app_latency = (uint32_t)lrint( ( 1000.0 * (double)at->buf_size ) / ( (double)at->frame_size * (double)at->rate * speed ) );""",
-        """	double hw_frame_size = at->sony_singleton_active ? 4.0 : (double)at->frame_size;
-	uint32_t app_latency = (uint32_t)lrint( ( 1000.0 * (double)at->buf_size ) / ( hw_frame_size * (double)at->rate * speed ) );""",
-        "audiotrack_update_latency stereo hw frame size in SONY_FIX",
-    )
-
-    # 4. audiotrack_set_output_params: handle Sony API 26 via single global Stereo PCM AudioTrack
-    replace_exact(
-        at_c,
-        """	attach_thread( at );
-
-	at->format = format;""",
-        """	attach_thread( at );
-
-	if (sony_singleton_audiotrack_enabled()) {
-		// Force Stereo PCM 16-bit singleton AudioTrack (disable passthrough & AC3 recode on Sony API 26)
-		at->passthrough = 0;
-		at->ac3_recode = 0;
-		at->ac3_film = 0;
-		at->format = format;
-		if (channels <= 0) channels = 2;
-		if (rate <= 0) rate = 48000;
-		if (bits != 16) {
-			ERR LOG("SONY_FIX: unsupported bits=%d, expected 16", bits);
-			return -1;
+        """	int reinit = 0;
+	if( at->init ) {
+		DBG LOG( "deleting track" );
+		pthread_mutex_lock(&at->presentation_mutex);
+		at->presentation_generation++;
+		memset(&at->presentation_snapshot, 0, sizeof(at->presentation_snapshot));
+		at->presentation_snapshot.generation = at->presentation_generation;
+		at->presentation_snapshot.state = AT_PRESENTATION_UNAVAILABLE;
+		audiotrack_observe_route(at, 0);
+		call_void_method( at, "release", "()V" );
+		( *at->env )->DeleteGlobalRef( at->env, at->obj );
+		jthrowable exception = ( *at->env )->ExceptionOccurred( at->env );
+		if( exception ) {
+			ERR LOG( "!!!EXCEPTION DeleteGlobalRef" );
+			( *at->env )->ExceptionClear( at->env );
 		}
-		at->sony_input_channels = channels;
-		at->rate = rate;
-		audio_rate = rate;
-		at->channel_count = 2;
-		at->logical_channel_count = channels;
-		at->content_channel_count = content_channels;
-		at->frame_size = (size_t)(bits / 8) * (size_t)channels;
-		at->mode2_latency_bytes_accum = 0;
-		at->mode2_latency_samples_accum = 0;
-		at->mode2_latency_corrected = 0;
-		at->mode2_latency_correction_delta_ms = 0;
 
-		pthread_mutex_lock(&g_sony_at_mutex);
-		if (g_shared_audiotrack == NULL) {
-			int sony_ch_config = AUDIO_CHANNEL_OUT_STEREO << 2; // CHANNEL_OUT_STEREO (12)
-			int sony_audio_fmt = 2; // ENCODING_PCM_16BIT
-			int min_buf = call_static_int_method(at, at->audiotrackClass, "getMinBufferSize", "(III)I",
-				48000, sony_ch_config, sony_audio_fmt);
-			size_t shared_buf = (min_buf > 0) ? (size_t)min_buf * 2 : 32768;
-			if (shared_buf < 32768) shared_buf = 32768;
-			shared_buf = (shared_buf + 3) & ~(size_t)3;
-
-			jmethodID ctor = (*at->env)->GetMethodID(at->env, at->audiotrackClass, "<init>", "(IIIIII)V");
-			jobject localTrack = (*at->env)->NewObject(at->env, at->audiotrackClass, ctor,
-				3 /*STREAM_MUSIC*/, 48000, sony_ch_config, sony_audio_fmt, (jint)shared_buf, 1 /*MODE_STREAM*/);
-			if ((*at->env)->ExceptionCheck(at->env)) {
-				(*at->env)->ExceptionDescribe(at->env);
-				(*at->env)->ExceptionClear(at->env);
-				localTrack = NULL;
-			}
-			if (localTrack) {
-				at->obj = (*at->env)->NewGlobalRef(at->env, localTrack);
-				(*at->env)->DeleteLocalRef(at->env, localTrack);
-				int st = call_int_method(at, "getState", "()I");
-				if (st != 1) {
-					ERR LOG("SONY_FIX: singleton AudioTrack ctor failed (state=%d)", st);
-					call_void_method(at, "release", "()V");
-					(*at->env)->DeleteGlobalRef(at->env, at->obj);
-					at->obj = NULL;
-					pthread_mutex_unlock(&g_sony_at_mutex);
-					return -1;
-				}
-				g_shared_audiotrack = at->obj;
-				g_shared_audiotrack_buf_size = shared_buf;
-				g_shared_audiotrack_rate = 48000;
-				serprintf("SONY_FIX: Created singleton AudioTrack %p (rate=48000, stereo, buf=%zu)\\n",
-					g_shared_audiotrack, g_shared_audiotrack_buf_size);
-			} else {
-				ERR LOG("SONY_FIX: failed to create singleton AudioTrack");
-				pthread_mutex_unlock(&g_sony_at_mutex);
-				return -1;
-			}
+		at->obj = NULL;
+		at->init = 0;
+		pthread_mutex_unlock(&at->presentation_mutex);
+		at->applied_passthrough = -1;
+		at->applied_spatialization_behavior = -1;
+		reinit = 1;
+	}""",
+        """	int reinit = 0;
+	if( at->init ) {
+		DBG LOG( "deleting track" );
+		pthread_mutex_lock(&at->presentation_mutex);
+		at->presentation_generation++;
+		memset(&at->presentation_snapshot, 0, sizeof(at->presentation_snapshot));
+		at->presentation_snapshot.generation = at->presentation_generation;
+		at->presentation_snapshot.state = AT_PRESENTATION_UNAVAILABLE;
+		audiotrack_observe_route(at, 0);
+		if (at->sony_pool_slot >= 0 && at->sony_pool_slot < g_sony_pool_count) {
+			pthread_mutex_lock(&g_sony_at_mutex);
+			call_void_method(at, "pause", "()V");
+			call_void_method(at, "flush", "()V");
+			call_void_method(at, "stop", "()V");
+			g_sony_pool[at->sony_pool_slot].in_use = 0;
+			serprintf("SONY_FIX: Reinit returning pooled slot[%d] without release() (obj=%p)\\n",
+				at->sony_pool_slot, at->obj);
+			at->obj = NULL;
+			at->sony_pool_slot = -1;
+			pthread_mutex_unlock(&g_sony_at_mutex);
 		} else {
+			call_void_method( at, "release", "()V" );
+			( *at->env )->DeleteGlobalRef( at->env, at->obj );
+			jthrowable exception = ( *at->env )->ExceptionOccurred( at->env );
+			if( exception ) {
+				ERR LOG( "!!!EXCEPTION DeleteGlobalRef" );
+				( *at->env )->ExceptionClear( at->env );
+			}
+			at->obj = NULL;
+		}
+		at->init = 0;
+		pthread_mutex_unlock(&at->presentation_mutex);
+		at->applied_passthrough = -1;
+		at->applied_spatialization_behavior = -1;
+		reinit = 1;
+	}
+
+	// SONY_FIX: Try reusing an existing pooled AudioTrack matching (passthrough, track_format, track_chanmask[, rate])
+	if (sony_singleton_audiotrack_enabled()) {
+		pthread_mutex_lock(&g_sony_at_mutex);
+		int pool_idx = sony_pool_find_slot(at->passthrough, track_format, track_chanmask, rate);
+		if (pool_idx >= 0) {
+			sony_at_slot_t *slot = &g_sony_pool[pool_idx];
+			slot->in_use = 1;
 			pthread_mutex_lock(&at->presentation_mutex);
-			at->obj = g_shared_audiotrack;
+			at->obj = slot->obj;
+			at->sony_pool_slot = pool_idx;
 			pthread_mutex_unlock(&at->presentation_mutex);
 			call_void_method(at, "pause", "()V");
 			call_void_method(at, "flush", "()V");
-			serprintf("SONY_FIX: Reusing singleton AudioTrack %p (req_rate=%d, in_ch=%d, buf=%zu)\\n",
-				g_shared_audiotrack, rate, channels, g_shared_audiotrack_buf_size);
-		}
-
-		if (rate != g_shared_audiotrack_rate) {
-			int sr_ret = call_int_method(at, "setPlaybackRate", "(I)I", rate);
-			serprintf("SONY_FIX: setPlaybackRate(%d) on singleton AudioTrack -> %d\\n", rate, sr_ret);
-			if (sr_ret == 0) {
-				g_shared_audiotrack_rate = rate;
+			if (at->passthrough == 0 && rate > 0 && rate != slot->current_rate) {
+				int sr_ret = call_int_method(at, "setPlaybackRate", "(I)I", rate);
+				serprintf("SONY_FIX: setPlaybackRate(%d) on pooled PCM slot[%d] -> %d\\n", rate, pool_idx, sr_ret);
+				if (sr_ret == 0) slot->current_rate = rate;
 			}
+			at->buf_size = slot->buf_size;
+			at->frame_count = (at->frame_size > 0) ? (int)(at->buf_size / at->frame_size) : 0;
+			if (at->jbuffer) {
+				(*at->env)->DeleteGlobalRef(at->env, at->jbuffer);
+				at->jbuffer = NULL;
+			}
+			jbyteArray localBuf = (*at->env)->NewByteArray(at->env, (jsize)at->buf_size);
+			at->jbuffer = (jbyteArray)(*at->env)->NewGlobalRef(at->env, localBuf);
+			(*at->env)->DeleteLocalRef(at->env, localBuf);
+			audiotrack_observe_route(at, 1);
+			at->last_underrun_count = 0;
+			at->i_samples_written = 0;
+			at->timestamp_written_offset = 0;
+			audiotrack_reset_timing(at);
+			jint head = call_int_method(at, "getPlaybackHeadPosition", "()I");
+			at->playhead_epoch_offset = (head > 0) ? (uint64_t)(uint32_t)head : 0;
+			audiotrack_update_latency(at, at->env);
+			pthread_mutex_lock(&at->presentation_mutex);
+			at->presentation_generation++;
+			at->presentation_rate = at->rate;
+			at->presentation_frame_size = (int)at->frame_size;
+			at->presentation_buffer_size = (int)at->buf_size;
+			at->presentation_format = at->format;
+			at->presentation_passthrough = at->passthrough;
+			at->presentation_epoch_offset = at->playhead_epoch_offset;
+			at->init = 1;
+			pthread_mutex_unlock(&at->presentation_mutex);
+			at->applied_passthrough = at->passthrough;
+			at->applied_spatialization_behavior = -1;
+			serprintf("SONY_FIX: Reusing singleton AudioTrack slot[%d/%d] %p (pt=%d fmt=%d chmask=0x%x rate=%d buf=%zu)\\n",
+				pool_idx, g_sony_pool_count, slot->obj, at->passthrough, track_format, track_chanmask, rate, slot->buf_size);
+			pthread_mutex_unlock(&g_sony_at_mutex);
+			return 0;
 		}
-
-		at->sony_singleton_active = 1;
-		at->buf_size = g_shared_audiotrack_buf_size;
-		at->frame_count = (int)(at->buf_size / 4);
-		if (at->jbuffer) {
-			(*at->env)->DeleteGlobalRef(at->env, at->jbuffer);
-			at->jbuffer = NULL;
-		}
-		jbyteArray localBuf = (*at->env)->NewByteArray(at->env, (jsize)at->buf_size);
-		at->jbuffer = (jbyteArray)(*at->env)->NewGlobalRef(at->env, localBuf);
-		(*at->env)->DeleteLocalRef(at->env, localBuf);
-
-		audiotrack_observe_route(at, 1);
-		at->last_underrun_count = 0;
-		at->i_samples_written = 0;
-		at->timestamp_written_offset = 0;
-		audiotrack_reset_timing(at);
-		jint head = call_int_method(at, "getPlaybackHeadPosition", "()I");
-		at->playhead_epoch_offset = (head > 0) ? (uint64_t)(uint32_t)head : 0;
-		audiotrack_update_latency(at, at->env);
-
-		pthread_mutex_lock(&at->presentation_mutex);
-		at->presentation_generation++;
-		at->presentation_rate = at->rate;
-		at->presentation_frame_size = (int)at->frame_size;
-		at->presentation_buffer_size = (int)at->buf_size;
-		at->presentation_format = at->format;
-		at->presentation_passthrough = 0;
-		at->presentation_epoch_offset = at->playhead_epoch_offset;
-		at->init = 1;
-		pthread_mutex_unlock(&at->presentation_mutex);
-		at->applied_passthrough = 0;
-		at->applied_spatialization_behavior = -1;
 		pthread_mutex_unlock(&g_sony_at_mutex);
-		return 0;
-	}
-
-	at->format = format;""",
-        "audiotrack_set_output_params SONY_FIX singleton path",
+	}""",
+        "audiotrack_set_output_params SONY_FIX pool lookup & reuse",
     )
 
-    # 5. audiotrack_set_passthrough: never enable passthrough on Sony API 26 singleton mode
+    # 5. Cache newly created AudioTrack into g_sony_pool so it is never released later
     replace_exact(
         at_c,
-        """static int audiotrack_set_passthrough(audio_ctx_t *at, int passthrough)
-{
-	int old_passthrough = at->passthrough;
-	at->passthrough = passthrough;""",
-        """static int audiotrack_set_passthrough(audio_ctx_t *at, int passthrough)
-{
-	if (sony_singleton_audiotrack_enabled() && passthrough != 0) {
-		serprintf("SONY_FIX: Disabling passthrough=%d in singleton Stereo PCM mode\\n", passthrough);
-		at->passthrough = 0;
-		at->in_error_recovery = 0;
-		return 0;
-	}
-	int old_passthrough = at->passthrough;
-	at->passthrough = passthrough;""",
-        "audiotrack_set_passthrough disable passthrough on Sony API 26",
-    )
-
-    # 6. audiotrack_write: inline downmix when sony_singleton_active && sony_input_channels != 2
-    replace_exact(
-        at_c,
-        """	slow_call_diag_t write_diag = slow_call_diag_begin(SLOW_CALL_DIAG_ENABLED && !at->passthrough);
-	(*at->env)->SetByteArrayRegion(at->env, at->jbuffer, 0, len_to_write, buffer);
-	if (nonblocking_write) {
-		ret = call_int_method(at, "write", "([BIII)I", at->jbuffer, 0,
-			len_to_write, AUDIOTRACK_WRITE_NON_BLOCKING);
-	} else {
-		ret = call_int_method(at, "write", "([BII)I", at->jbuffer, 0, len_to_write);
-	}
-	slow_call_diag_end(write_diag, "audiotrack_write", ret, len_to_write, -1, -1);""",
-        """	slow_call_diag_t write_diag = slow_call_diag_begin(SLOW_CALL_DIAG_ENABLED && !at->passthrough);
-	if (at->sony_singleton_active && at->sony_input_channels != 2 && at->frame_size > 0) {
-		size_t max_frames = at->buf_size / 4;
-		size_t in_frames = (size_t)len / at->frame_size;
-		if (in_frames > max_frames) in_frames = max_frames;
-		size_t stereo_bytes = in_frames * 4;
-		if (in_frames > 0) {
-			if (at->sony_downmix_cap < stereo_bytes) {
-				int16_t *nbuf = (int16_t *)realloc(at->sony_downmix_buf, stereo_bytes);
-				if (!nbuf) return -1;
-				at->sony_downmix_buf = nbuf;
-				at->sony_downmix_cap = stereo_bytes;
-			}
-			sony_downmix_pcm16_to_stereo((const int16_t *)buffer, at->sony_downmix_buf, in_frames, at->sony_input_channels);
-			(*at->env)->SetByteArrayRegion(at->env, at->jbuffer, 0, (jsize)stereo_bytes, (const jbyte *)at->sony_downmix_buf);
-			ssize_t stereo_ret = call_int_method(at, "write", "([BII)I", at->jbuffer, 0, (jint)stereo_bytes);
-			if (stereo_ret > 0) {
-				ret = (stereo_ret / 4) * (ssize_t)at->frame_size;
-			} else {
-				ret = stereo_ret;
-			}
-		} else {
-			ret = 0;
+        """	at->applied_passthrough = at->passthrough;
+	at->applied_spatialization_behavior = applied_spatialization_behavior;
+	DBG LOG("track created");""",
+        """	at->applied_passthrough = at->passthrough;
+	at->applied_spatialization_behavior = applied_spatialization_behavior;
+	if (sony_singleton_audiotrack_enabled() && at->obj) {
+		pthread_mutex_lock(&g_sony_at_mutex);
+		if (g_sony_pool_count < SONY_POOL_MAX) {
+			int idx = g_sony_pool_count++;
+			sony_at_slot_t *slot = &g_sony_pool[idx];
+			slot->obj = at->obj;
+			slot->passthrough = at->passthrough;
+			slot->track_format = track_format;
+			slot->track_chanmask = track_chanmask;
+			slot->created_rate = sampleRateInHz;
+			slot->current_rate = sampleRateInHz;
+			slot->buf_size = at->buf_size;
+			slot->in_use = 1;
+			at->sony_pool_slot = idx;
+			serprintf("SONY_FIX: Cached AudioTrack in pool slot[%d/%d] %p (pt=%d fmt=%d chmask=0x%x rate=%d buf=%zu)\\n",
+				idx, g_sony_pool_count, slot->obj, slot->passthrough, slot->track_format,
+				slot->track_chanmask, slot->created_rate, slot->buf_size);
 		}
-	} else {
-		(*at->env)->SetByteArrayRegion(at->env, at->jbuffer, 0, len_to_write, buffer);
-		if (nonblocking_write) {
-			ret = call_int_method(at, "write", "([BIII)I", at->jbuffer, 0,
-				len_to_write, AUDIOTRACK_WRITE_NON_BLOCKING);
-		} else {
-			ret = call_int_method(at, "write", "([BII)I", at->jbuffer, 0, len_to_write);
-		}
+		pthread_mutex_unlock(&g_sony_at_mutex);
 	}
-	slow_call_diag_end(write_diag, "audiotrack_write", ret, len_to_write, -1, -1);""",
-        "audiotrack_write inline downmix for SONY_FIX singleton AudioTrack",
+	DBG LOG("track created");""",
+        "audiotrack_set_output_params cache new track in SONY_FIX pool",
     )
 
 
