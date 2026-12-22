@@ -1868,6 +1868,36 @@ def patch_smb_video_thumbnails(video_dir: Path):
         "ThumbnailEngineVideo auto-extract SMB/local clip frame thumbnail",
     )
 
+    # Pass video file URI from cursor so Video Clip tab (Non-Scraped) loads SMB sidecar .jpg & video frame thumbnails
+    for rel in [
+        "src/main/java/com/archos/mediacenter/video/browser/adapters/PresenterAdapterByCursor.java",
+        "src/main/java/com/archos/mediacenter/video/browser/adapters/RecyclerViewPresenterAdapterByCursor.java",
+    ]:
+        adapter_path = video_dir / rel
+        replace_exact(
+            adapter_path,
+            """    @Override
+    public ThumbnailRequestVideo getThumbnailRequest(int position) {
+        Cursor c = getCursor();
+        if (c != null && c.moveToPosition(position)) {
+            return new ThumbnailRequestVideo( position, getItemId(position), getCover());
+        }
+        return null;
+    }""",
+            """    @Override
+    public ThumbnailRequestVideo getThumbnailRequest(int position) {
+        Cursor c = getCursor();
+        if (c != null && c.moveToPosition(position)) {
+            int dataCol = c.getColumnIndex(com.archos.mediaprovider.video.VideoStore.MediaColumns.DATA);
+            String dataStr = dataCol >= 0 ? c.getString(dataCol) : null;
+            android.net.Uri videoUri = (dataStr != null && !dataStr.isEmpty()) ? android.net.Uri.parse(dataStr) : null;
+            return new ThumbnailRequestVideo(position, getItemId(position), getCover(), videoUri);
+        }
+        return null;
+    }""",
+            f"{adapter_path.name} pass videoUri for Video Clip thumbnails",
+        )
+
 
 def patch_noscrape_folder_support(video_dir: Path):
     """Skip TMDB scraping for videos whose immediate parent folder contains a .noscrape file (routes straight to Video Clip tab)."""
