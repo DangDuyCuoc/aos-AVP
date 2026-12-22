@@ -1869,6 +1869,84 @@ def patch_smb_video_thumbnails(video_dir: Path):
     )
 
 
+def patch_noscrape_folder_support(video_dir: Path):
+    """Skip TMDB scraping for videos whose immediate parent folder contains a .noscrape file (routes straight to Video Clip tab)."""
+    ass = video_dir.parent / "MediaLib" / "src/com/archos/mediascraper/AutoScrapeService.java"
+    if not ass.exists():
+        print(f"[P6-06] Warning: {ass} not found, skipping .noscrape patch")
+        return
+
+    replace_exact(
+        ass,
+        """                                //This get the info to reparse for UPNP, and grab the correct details.
+                                boolean reparseInfo = fileUri.toString().toLowerCase().startsWith("upnp");
+                                noScrapeError = !title.startsWith("VTS_");
+                                if (!noScrapeError) sNumberOfFilesNotScraped++;        //VTS Skip is a non-scrape!""",
+        """                                // P6-06 Cinema: If immediate parent folder contains .noscrape, skip TMDB & keep permanently in Video Clip tab
+                                if (p606HasNoScrapeMarker(fileUri)) {
+                                    ContentValues p606Cv = new ContentValues(2);
+                                    p606Cv.put(VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_ID, String.valueOf(-1));
+                                    p606Cv.put(VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_TYPE, String.valueOf(-1));
+                                    getContentResolver().update(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, p606Cv, BaseColumns._ID + "=?", new String[]{Long.toString(ID)});
+                                    sNumberOfFilesNotScraped++;
+                                    sNumberOfFilesRemainingToProcess--;
+                                    sTotalNumberOfFilesRemainingToProcess--;
+                                    continue;
+                                }
+
+                                //This get the info to reparse for UPNP, and grab the correct details.
+                                boolean reparseInfo = fileUri.toString().toLowerCase().startsWith("upnp");
+                                noScrapeError = !title.startsWith("VTS_");
+                                if (!noScrapeError) sNumberOfFilesNotScraped++;        //VTS Skip is a non-scrape!""",
+        "AutoScrapeService .noscrape folder check",
+    )
+
+    replace_exact(
+        ass,
+        """    private boolean isDirtyState() {
+        return PreferenceManager.getDefaultSharedPreferences(this).getBoolean(PREF_IS_SCRAPE_DIRTY, false);
+    }
+
+}""",
+        """    private boolean isDirtyState() {
+        return PreferenceManager.getDefaultSharedPreferences(this).getBoolean(PREF_IS_SCRAPE_DIRTY, false);
+    }
+
+    private final java.util.HashMap<String, Boolean> mP606NoScrapeCache = new java.util.HashMap<>();
+    private long mP606NoScrapeCacheTs = 0L;
+
+    private boolean p606HasNoScrapeMarker(Uri fileUri) {
+        if (fileUri == null) return false;
+        String raw = fileUri.toString();
+        if (raw == null || raw.toLowerCase().startsWith("upnp")) return false;
+        Uri parent = com.archos.filecorelibrary.FileUtils.getParentUrl(fileUri);
+        if (parent == null) return false;
+        String parentKey = parent.toString();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - mP606NoScrapeCacheTs > 60_000L) {
+            mP606NoScrapeCache.clear();
+            mP606NoScrapeCacheTs = now;
+        }
+        Boolean cached = mP606NoScrapeCache.get(parentKey);
+        if (cached != null) return cached;
+        boolean found = false;
+        try {
+            Uri marker = Uri.withAppendedPath(parent, ".noscrape");
+            com.archos.filecorelibrary.FileEditor editor =
+                    com.archos.mediacenter.filecoreextension.upnp2.FileEditorFactoryWithUpnp.getFileEditorForUrl(marker, AutoScrapeService.this);
+            found = (editor != null && editor.exists());
+        } catch (Throwable ignored) {
+            found = false;
+        }
+        mP606NoScrapeCache.put(parentKey, found);
+        return found;
+    }
+
+}""",
+        "AutoScrapeService p606HasNoScrapeMarker helper",
+    )
+
+
 def main():
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <path_to_Video_module>", file=sys.stderr)
@@ -1900,6 +1978,7 @@ def main():
     patch_leanback_defaults(video_dir)
     patch_android_tv_unification(video_dir)
     patch_smb_video_thumbnails(video_dir)
+    patch_noscrape_folder_support(video_dir)
     verify(video_dir)
 
 
