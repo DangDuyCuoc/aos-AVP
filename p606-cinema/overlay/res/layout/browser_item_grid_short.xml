@@ -40,15 +40,16 @@
                 android:id="@+id/episode_number_badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="bottom|start"
-                android:layout_margin="8dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="6dp"
+                android:background="@drawable/p606_ep_badge_bg"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
                 android:textColor="@color/p606_gold_bright"
-                android:textSize="16sp"
+                android:textSize="11sp"
                 android:textStyle="bold"
-                android:shadowColor="@android:color/black"
-                android:shadowDx="1"
-                android:shadowDy="1"
-                android:shadowRadius="3"
                 android:visibility="gone" />
         </com.archos.mediacenter.video.browser.PosterRatioFrameLayout>
 

@@ -1038,12 +1038,12 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         if (previewPanel == null) return;
         previewPanel.setVisibility(View.VISIBLE);
 
-        // Play ONLY when tapping Hero Poster or Xem Phim button (text cards stay free for long-press copy)
+        // Play Movie directly OR open Episode Picker for TV Series when tapping Hero Poster or Xem Phim button
         ImageView posterView = mRootView.findViewById(R.id.p606_preview_poster);
         if (posterView != null) {
             posterView.setOnClickListener(v -> {
                 if (mP606PreviewVideo != null) {
-                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                    p606OpenOrPlayVideo(mP606PreviewVideo);
                 }
             });
         }
@@ -1051,7 +1051,7 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
         if (playHint != null) {
             playHint.setOnClickListener(v -> {
                 if (mP606PreviewVideo != null) {
-                    startVideo(mP606PreviewVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                    p606OpenOrPlayVideo(mP606PreviewVideo);
                 }
             });
         }
@@ -1407,11 +1407,127 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
                 posterView.setImageResource(R.drawable.filetype_video_large);
             }
         }
+        if (video.isP606Series()) {
+            if (titleView != null && video instanceof com.archos.mediacenter.video.browser.adapters.object.Episode) {
+                String sn = ((com.archos.mediacenter.video.browser.adapters.object.Episode) video).getShowName();
+                if (sn != null && !sn.trim().isEmpty()) titleView.setText(sn.trim());
+            }
+            if (metaView != null) {
+                String curMeta = metaView.getText() != null ? metaView.getText().toString().trim() : "";
+                String epInfo = "Phim bộ • " + video.getP606EpisodeBadgeText() + " tập";
+                metaView.setText(curMeta.isEmpty() ? epInfo : (epInfo + "  •  " + curMeta));
+                metaView.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private void p606OpenOrPlayVideo(com.archos.mediacenter.video.browser.adapters.object.Video video) {
+        if (video == null) return;
+        if (video.isP606Series()) {
+            showP606EpisodePickerDialog(video);
+        } else {
+            startVideo(video, PlayerActivity.RESUME_FROM_LAST_POS);
+        }
+    }
+
+    private void showP606EpisodePickerDialog(final com.archos.mediacenter.video.browser.adapters.object.Video seriesVideo) {
+        final android.app.Activity act = getActivity();
+        if (act == null || act.isFinishing() || seriesVideo == null) return;
+        final long showId = seriesVideo.getP606ShowId();
+        if (showId <= 0) {
+            startVideo(seriesVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+            return;
+        }
+        final Context appCtx = act.getApplicationContext();
+        P606_TAG_EXECUTOR.execute(() -> {
+            final java.util.ArrayList<com.archos.mediacenter.video.browser.adapters.object.Video> episodes = new java.util.ArrayList<>();
+            final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+            final java.util.HashSet<Integer> seasons = new java.util.HashSet<>();
+            android.database.Cursor c = null;
+            try {
+                String sel = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + "=?";
+                String sort = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_SEASON + " ASC, "
+                        + com.archos.mediaprovider.video.VideoStore.VideoColumns.SCRAPER_E_EPISODE + " ASC";
+                c = appCtx.getContentResolver().query(
+                        com.archos.mediaprovider.video.VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        com.archos.mediacenter.video.browser.loader.VideoLoader.mProjection, sel, new String[]{ String.valueOf(showId) }, sort);
+                if (c != null && c.moveToFirst()) {
+                    com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper mapper =
+                            new com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper();
+                    mapper.publicBindColumns(c);
+                    do {
+                        Object obj = mapper.publicBind(c);
+                        if (obj instanceof com.archos.mediacenter.video.browser.adapters.object.Video) {
+                            com.archos.mediacenter.video.browser.adapters.object.Video v =
+                                    (com.archos.mediacenter.video.browser.adapters.object.Video) obj;
+                            episodes.add(v);
+                            if (v instanceof com.archos.mediacenter.video.browser.adapters.object.Episode) {
+                                seasons.add(((com.archos.mediacenter.video.browser.adapters.object.Episode) v).getSeasonNumber());
+                            }
+                        }
+                    } while (c.moveToNext());
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (c != null) try { c.close(); } catch (Throwable ignored2) {}
+            }
+
+            final boolean multiSeason = seasons.size() > 1;
+            for (int i = 0; i < episodes.size(); i++) {
+                com.archos.mediacenter.video.browser.adapters.object.Video ep = episodes.get(i);
+                StringBuilder sb = new StringBuilder();
+                if (ep instanceof com.archos.mediacenter.video.browser.adapters.object.Episode) {
+                    com.archos.mediacenter.video.browser.adapters.object.Episode e =
+                            (com.archos.mediacenter.video.browser.adapters.object.Episode) ep;
+                    if (multiSeason) {
+                        sb.append("Phần ").append(e.getSeasonNumber()).append(" • ");
+                    }
+                    sb.append("Tập ").append(e.getEpisodeNumber());
+                    String epName = e.getEpisodeName();
+                    if (epName != null && !epName.trim().isEmpty()
+                            && !epName.trim().equalsIgnoreCase(e.getShowName() != null ? e.getShowName().trim() : "")) {
+                        sb.append(" — ").append(epName.trim());
+                    }
+                } else {
+                    sb.append("Tập ").append(i + 1).append(" — ").append(ep.getName());
+                }
+                int resPos = ep.getRemoteResumeMs() > 0 ? ep.getRemoteResumeMs() : ep.getResumeMs();
+                if (resPos == PlayerActivity.LAST_POSITION_END || ep.isWatched()) {
+                    sb.append("   ✓");
+                } else if (resPos > 0) {
+                    sb.append("   ▶");
+                }
+                labels.add(sb.toString());
+            }
+
+            act.runOnUiThread(() -> {
+                if (act.isFinishing()) return;
+                if (episodes.isEmpty()) {
+                    startVideo(seriesVideo, PlayerActivity.RESUME_FROM_LAST_POS);
+                    return;
+                }
+                String showTitle = seriesVideo.getName();
+                if (seriesVideo instanceof com.archos.mediacenter.video.browser.adapters.object.Episode) {
+                    String sn = ((com.archos.mediacenter.video.browser.adapters.object.Episode) seriesVideo).getShowName();
+                    if (sn != null && !sn.trim().isEmpty()) showTitle = sn.trim();
+                }
+                String dialogTitle = showTitle + "  (" + seriesVideo.getP606EpisodeBadgeText() + " tập)";
+                new androidx.appcompat.app.AlertDialog.Builder(act, R.style.Theme_AlertDialog)
+                        .setTitle(dialogTitle)
+                        .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                            if (which >= 0 && which < episodes.size()) {
+                                startVideo(episodes.get(which), PlayerActivity.RESUME_FROM_LAST_POS);
+                            }
+                        })
+                        .setNegativeButton("Đóng", null)
+                        .show();
+            });
+        });
     }""",
         "BrowserByVideoObjects Split Preview binding",
     )
 
-    # 3. Mode 1 (Grid): One-tap direct playback. Mode 2 (Split): Left rail selects & previews on right; tap right panel to play.
+    # 3. Mode 1 (Grid): One-tap direct playback (or Episode Picker for TV Series). Mode 2 (Split): Left rail selects & previews on right.
     replace_exact(
         bbvo,
         """            if (itemData instanceof Video) {
@@ -1421,14 +1537,14 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             }""",
         """            if (itemData instanceof Video) {
                 if (mViewMode == VideoUtils.VIEW_MODE_LIST && mRootView != null && mRootView.findViewById(R.id.p606_preview_panel) != null) {
-                    // Mode 2 (Split): tapping left poster rail selects and updates right info panel (tap right panel to play)
+                    // Mode 2 (Split): tapping left poster rail selects and updates right info panel (tap right panel to play / pick episode)
                     updateP606PreviewAt(position);
                     if (mArchosGridView != null) {
                         mArchosGridView.setItemChecked(position, true);
                     }
                 } else {
-                    // Mode 1 (Grid): one-tap direct playback into Player
-                    startVideo((Video) itemData, PlayerActivity.RESUME_FROM_LAST_POS);
+                    // Mode 1 (Grid): one-tap direct playback for Movies, Episode Picker for TV Series
+                    p606OpenOrPlayVideo((Video) itemData);
                 }
             }""",
         "BrowserByVideoObjects Mode 1 one-tap play & Mode 2 select-to-preview",
@@ -2253,6 +2369,287 @@ static int sony_pool_find_slot(int passthrough, int track_format, uint32_t track
     )
 
 
+def patch_tv_shows_unified_series(video_dir: Path):
+    """Display TV Series alongside Movies in P6-06 Cinema tab as a single poster card with gold episode badge (e.g. 25/25)."""
+
+    # 1. Video.java: add P6-06 series metadata & badge helper
+    video_java = video_dir / "src/main/java/com/archos/mediacenter/video/browser/adapters/object/Video.java"
+    replace_exact(
+        video_java,
+        """    public int getOccurencies() {
+        return mOccurencies;
+    }
+}""",
+        """    public int getOccurencies() {
+        return mOccurencies;
+    }
+
+    private long mP606ShowId = 0;
+    private int mP606EpCount = 0;
+    private int mP606EpTotal = 0;
+
+    public void setP606SeriesInfo(long showId, int epCount, int epTotal) {
+        mP606ShowId = showId;
+        mP606EpCount = epCount;
+        mP606EpTotal = Math.max(epTotal, epCount);
+    }
+
+    public boolean isP606Series() {
+        return mP606ShowId > 0;
+    }
+
+    public long getP606ShowId() {
+        return mP606ShowId;
+    }
+
+    public int getP606EpCount() {
+        return mP606EpCount;
+    }
+
+    public int getP606EpTotal() {
+        return mP606EpTotal > 0 ? mP606EpTotal : mP606EpCount;
+    }
+
+    public String getP606EpisodeBadgeText() {
+        int count = Math.max(mP606EpCount, 1);
+        int total = Math.max(mP606EpTotal, count);
+        return count + "/" + total;
+    }
+}""",
+        "Video.java P6-06 series fields and badge helpers",
+    )
+
+    # 2. MoviesLoader.java: include TV shows (SCRAPER_SHOW_ID > 0), group each show into 1 row, expose p606_* columns
+    movies_loader = video_dir / "src/main/java/com/archos/mediacenter/video/browser/loader/MoviesLoader.java"
+    replace_exact(
+        movies_loader,
+        """    @Override
+    protected void init() {
+        super.init();
+        if(mGroupByOnlineId) {
+            setUri(getUri().buildUpon().appendQueryParameter("group",
+                    "CASE\\n"+
+                            "WHEN " + VideoStore.Video.VideoColumns.SCRAPER_VIDEO_ONLINE_ID + ">0 THEN " + VideoStore.Video.VideoColumns.SCRAPER_VIDEO_ONLINE_ID+"\\n" +
+                            " ELSE "+VideoStore.Video.VideoColumns._ID+"\\n" +
+                            "END"
+
+
+            ).build());
+        }
+    }
+
+    @Override
+    public String[] getProjection() {
+        if(mGroupByOnlineId)
+            return  concatTwoStringArrays(super.getProjection(),new String[]{ "max("+VideoStore.Video.VideoColumns.ARCHOS_LAST_TIME_PLAYED+") as last",COUNT });
+        else
+            return super.getProjection();
+    }""",
+        """    @Override
+    protected void init() {
+        super.init();
+        if (mGroupByOnlineId) {
+            setUri(getUri().buildUpon().appendQueryParameter("group",
+                    "CASE\\n" +
+                            "WHEN " + VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + ">0 THEN 'S_' || " + VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + "\\n" +
+                            "WHEN " + VideoStore.Video.VideoColumns.SCRAPER_VIDEO_ONLINE_ID + ">0 THEN 'M_' || " + VideoStore.Video.VideoColumns.SCRAPER_VIDEO_ONLINE_ID + "\\n" +
+                            "ELSE 'V_' || " + VideoStore.Video.VideoColumns._ID + "\\n" +
+                            "END"
+            ).build());
+        } else {
+            setUri(getUri().buildUpon().appendQueryParameter("group",
+                    "CASE\\n" +
+                            "WHEN " + VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + ">0 THEN 'S_' || " + VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + "\\n" +
+                            "ELSE 'V_' || " + VideoStore.Video.VideoColumns._ID + "\\n" +
+                            "END"
+            ).build());
+        }
+    }
+
+    @Override
+    public String[] getProjection() {
+        String[] p606Cols = new String[]{
+                "COALESCE(" + VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + ",0) AS p606_show_id",
+                "COALESCE(" + VideoStore.Video.VideoColumns.SCRAPER_S_COVER + ",'') AS p606_show_cover",
+                "COUNT(*) AS p606_ep_count",
+                "MAX(COALESCE(" + VideoStore.Video.VideoColumns.SCRAPER_E_EPISODE + ",0)) AS p606_ep_max"
+        };
+        if (mGroupByOnlineId)
+            return concatTwoStringArrays(concatTwoStringArrays(super.getProjection(),
+                    new String[]{ "max(" + VideoStore.Video.VideoColumns.ARCHOS_LAST_TIME_PLAYED + ") as last", COUNT }), p606Cols);
+        else
+            return concatTwoStringArrays(super.getProjection(), p606Cols);
+    }""",
+        "MoviesLoader group TV series into single card with p606_* projection",
+    )
+
+    replace_exact(
+        movies_loader,
+        '        sb.append(VideoStore.Video.VideoColumns.SCRAPER_MOVIE_ID + " IS NOT NULL");',
+        '        sb.append("(" + VideoStore.Video.VideoColumns.SCRAPER_MOVIE_ID + " IS NOT NULL OR "\n'
+        '                + VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + " > 0)");',
+        "MoviesLoader selection includes TV shows",
+    )
+
+    # 3. VideoCursorMapper.java: bind p606_* columns & prefer main TV show poster (p606_show_cover)
+    vcm = video_dir / "src/main/java/com/archos/mediacenter/video/browser/adapters/mappers/VideoCursorMapper.java"
+    replace_exact(
+        vcm,
+        "    private int mPinnedColumn;",
+        "    private int mPinnedColumn;\n"
+        "    private int mP606ShowIdColumn = -1;\n"
+        "    private int mP606ShowCoverColumn = -1;\n"
+        "    private int mP606EpCountColumn = -1;\n"
+        "    private int mP606EpMaxColumn = -1;",
+        "VideoCursorMapper p606 column index fields",
+    )
+
+    replace_exact(
+        vcm,
+        "        mPinnedColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.NOVA_PINNED);",
+        "        mPinnedColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.NOVA_PINNED);\n"
+        "        mP606ShowIdColumn = c.getColumnIndex(\"p606_show_id\");\n"
+        "        mP606ShowCoverColumn = c.getColumnIndex(\"p606_show_cover\");\n"
+        "        mP606EpCountColumn = c.getColumnIndex(\"p606_ep_count\");\n"
+        "        mP606EpMaxColumn = c.getColumnIndex(\"p606_ep_max\");",
+        "VideoCursorMapper bind p606_* columns",
+    )
+
+    replace_exact(
+        vcm,
+        """                    getPosterUri(c.getString(mEpisodePictureColumn)),
+                    getPosterUri(c.getString(mPosterPathColumn)),""",
+        """                    getPosterUri(c.getString(mEpisodePictureColumn)),
+                    getPosterUri((mP606ShowCoverColumn >= 0 && c.getString(mP606ShowCoverColumn) != null && !c.getString(mP606ShowCoverColumn).isEmpty())
+                            ? c.getString(mP606ShowCoverColumn) : c.getString(mPosterPathColumn)),""",
+        "VideoCursorMapper use p606_show_cover as Episode poster",
+    )
+
+    replace_exact(
+        vcm,
+        """        if (mCreditsColumn >= 0) video.setCreditsStartMs(c.getLong(mCreditsColumn));
+        return video;""",
+        """        if (mCreditsColumn >= 0) video.setCreditsStartMs(c.getLong(mCreditsColumn));
+        if (mP606ShowIdColumn >= 0) {
+            long p606ShowId = c.getLong(mP606ShowIdColumn);
+            if (p606ShowId > 0) {
+                int epCount = mP606EpCountColumn >= 0 ? c.getInt(mP606EpCountColumn) : 1;
+                int epMax = mP606EpMaxColumn >= 0 ? c.getInt(mP606EpMaxColumn) : epCount;
+                video.setP606SeriesInfo(p606ShowId, epCount, Math.max(epMax, epCount));
+            }
+        }
+        return video;""",
+        "VideoCursorMapper populate P6-06 series metadata on Video",
+    )
+
+    # 4. PresenterAdapterByCursor.java & RecyclerViewPresenterAdapterByCursor.java: getCover() prefers p606_show_cover
+    pabc = video_dir / "src/main/java/com/archos/mediacenter/video/browser/adapters/PresenterAdapterByCursor.java"
+    replace_exact(
+        pabc,
+        """    public String getCover() {
+        int coverColumn = getCursor().getColumnIndex(COVER_PATH);
+        return coverColumn >= 0 ? getCursor().getString(coverColumn) : null;
+    }""",
+        """    public String getCover() {
+        Cursor c = getCursor();
+        if (c == null) return null;
+        int showCoverCol = c.getColumnIndex("p606_show_cover");
+        if (showCoverCol >= 0) {
+            String showCover = c.getString(showCoverCol);
+            if (showCover != null && !showCover.isEmpty()) {
+                return showCover;
+            }
+        }
+        int coverColumn = c.getColumnIndex(COVER_PATH);
+        return coverColumn >= 0 ? c.getString(coverColumn) : null;
+    }""",
+        "PresenterAdapterByCursor getCover prefers p606_show_cover",
+    )
+
+    rvpabc = video_dir / "src/main/java/com/archos/mediacenter/video/browser/adapters/RecyclerViewPresenterAdapterByCursor.java"
+    replace_exact(
+        rvpabc,
+        """    public String getCover() {
+        return getCursor().getString(getCursor().getColumnIndex(COVER_PATH));
+    }""",
+        """    public String getCover() {
+        Cursor c = getCursor();
+        if (c == null) return null;
+        int showCoverCol = c.getColumnIndex("p606_show_cover");
+        if (showCoverCol >= 0) {
+            String showCover = c.getString(showCoverCol);
+            if (showCover != null && !showCover.isEmpty()) {
+                return showCover;
+            }
+        }
+        int coverColumn = c.getColumnIndex(COVER_PATH);
+        return coverColumn >= 0 ? c.getString(coverColumn) : null;
+    }""",
+        "RecyclerViewPresenterAdapterByCursor getCover prefers p606_show_cover",
+    )
+
+    # 5. VideoGridPresenter.java: show TV Series title (no S1E1), display gold badge (e.g. 25/25), hide duplicate occurencies badge
+    vgp = video_dir / "src/main/java/com/archos/mediacenter/video/browser/presenter/VideoGridPresenter.java"
+    replace_exact(
+        vgp,
+        """        String nameGrid =video.getName();
+
+        if(video instanceof Episode){
+            Episode episode = (Episode) video;
+            nameGrid += " S"+episode.getSeasonNumber()+"E"+episode.getEpisodeNumber();
+        }
+
+        holder.name.setText(nameGrid);
+        // Display "show name S##E##" and make sure S##E##
+        // is visible.
+        if (holder.name!=null&&video instanceof Episode) {
+            holder.name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        }""",
+        """        String nameGrid = video.getName();
+
+        if (video.isP606Series()) {
+            if (video instanceof Episode) {
+                String sn = ((Episode) video).getShowName();
+                if (sn != null && !sn.trim().isEmpty()) {
+                    nameGrid = sn.trim();
+                }
+            }
+            if (holder.episodeNumberBadge != null) {
+                holder.episodeNumberBadge.setText(video.getP606EpisodeBadgeText());
+                holder.episodeNumberBadge.setVisibility(View.VISIBLE);
+            }
+            if (holder.countcontainer != null) {
+                holder.countcontainer.setVisibility(View.GONE);
+            }
+        } else {
+            if (video instanceof Episode) {
+                Episode episode = (Episode) video;
+                nameGrid += " S" + episode.getSeasonNumber() + "E" + episode.getEpisodeNumber();
+            }
+            if (holder.episodeNumberBadge != null) {
+                holder.episodeNumberBadge.setVisibility(View.GONE);
+            }
+        }
+
+        holder.name.setText(nameGrid);
+        // Display "show name S##E##" and make sure S##E##
+        // is visible.
+        if (holder.name != null && video instanceof Episode && !video.isP606Series()) {
+            holder.name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        }""",
+        "VideoGridPresenter display TV Series title & gold episode badge",
+    )
+
+    replace_exact(
+        vgp,
+        """        int resumePosition = video.getRemoteResumeMs()>0?video.getRemoteResumeMs():video.getResumeMs();
+        boolean resume = resumePosition>0||resumePosition == PlayerActivity.LAST_POSITION_END;""",
+        """        int resumePosition = video.isP606Series() ? 0 : (video.getRemoteResumeMs()>0?video.getRemoteResumeMs():video.getResumeMs());
+        boolean resume = !video.isP606Series() && (resumePosition>0||resumePosition == PlayerActivity.LAST_POSITION_END);""",
+        "VideoGridPresenter hide single-episode resume bar on unified TV Series card",
+    )
+
+
 def main():
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <path_to_Video_module>", file=sys.stderr)
@@ -2286,6 +2683,7 @@ def main():
     patch_smb_video_thumbnails(video_dir)
     patch_noscrape_folder_support(video_dir)
     patch_sony_bravia_audiotrack_singleton(video_dir)
+    patch_tv_shows_unified_series(video_dir)
     verify(video_dir)
 
 
