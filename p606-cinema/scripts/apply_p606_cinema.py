@@ -1438,7 +1438,7 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             startVideo(seriesVideo, PlayerActivity.RESUME_FROM_LAST_POS);
             return;
         }
-        final Context appCtx = act.getApplicationContext();
+        final android.content.Context appCtx = act.getApplicationContext();
         P606_TAG_EXECUTOR.execute(() -> {
             final java.util.ArrayList<com.archos.mediacenter.video.browser.adapters.object.Video> episodes = new java.util.ArrayList<>();
             final java.util.ArrayList<String> labels = new java.util.ArrayList<>();
@@ -1447,7 +1447,7 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             try {
                 String sel = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + "=?";
                 String sort = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_SEASON + " ASC, "
-                        + com.archos.mediaprovider.video.VideoStore.VideoColumns.SCRAPER_E_EPISODE + " ASC";
+                        + com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_EPISODE + " ASC";
                 c = appCtx.getContentResolver().query(
                         com.archos.mediaprovider.video.VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
                         com.archos.mediacenter.video.browser.loader.VideoLoader.mProjection, sel, new String[]{ String.valueOf(showId) }, sort);
