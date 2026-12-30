@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Apply P6-06 Cinema v2 customizations onto the synced aos-Video module:
-1. Branding & Icons: P6-06 Cinema + generated mipmap/round/adaptive/TV banner icons.
-   Preserves applicationId = "org.courville.nova".
+Apply P6-06 Cinema customizations onto the synced aos-Video / MediaLib / FileCoreLibrary modules:
+1. Standalone Branding & Identity: P6-06 Cinema with applicationId = "com.p606.cinema",
+   isolated ContentProvider authorities, removed sharedUserId, isolated taskAffinity,
+   and generated mipmap/round/adaptive/TV banner icons (zero conflict with Nova Video Player).
 2. Pure Black & Gold theme (#000000 / #121212, #D4AF37 / #F5C518, #F5F5F5 / #A0A0A0).
 3. Top bar: removes hamburger button, search icon, sort dropdown, and overflow 3-dots;
    adds fixed [Phim | Video Clip] tabs on the left, View Mode toggle + Gold Settings gear on the right.
@@ -24,7 +25,11 @@ import sys
 from pathlib import Path
 
 APP_NAME = "P6-06 Cinema"
-REQUIRED_APP_ID = "org.courville.nova"
+TARGET_APP_ID = "com.p606.cinema"
+LEGACY_APP_ID = "org.courville.nova"
+P606_AUTHORITY_VIDEO = "com.p606.cinema.video"
+P606_AUTHORITY_SCRAPER = "com.p606.cinema.scraper"
+P606_AUTHORITY_SEARCH = "com.p606.cinema.SearchProviderVideo"
 
 
 def replace_exact(path: Path, old: str, new: str, label: str):
@@ -74,6 +79,28 @@ def patch_manifest(manifest_path: Path):
         )
         manifest_path.write_text(text, encoding="utf-8")
 
+    # Remove sharedUserId so com.p606.cinema can install alongside official Nova Video Player
+    replace_exact(
+        manifest_path,
+        '    android:sharedUserId="archos.openmediacenter"\n',
+        '',
+        "AndroidManifest remove sharedUserId",
+    )
+
+    # Isolate hardcoded ContentProvider authorities to prevent INSTALL_FAILED_CONFLICTING_PROVIDER
+    replace_exact(
+        manifest_path,
+        'android:authorities="browser.SearchProviderVideocommunity"',
+        f'android:authorities="{P606_AUTHORITY_SEARCH}"',
+        "AndroidManifest isolate SearchProviderVideo authority",
+    )
+    replace_exact(
+        manifest_path,
+        'android:authorities="com.archos.media.videocommunity;com.archos.media.scrapercommunity"',
+        f'android:authorities="{P606_AUTHORITY_VIDEO};{P606_AUTHORITY_SCRAPER}"',
+        "AndroidManifest isolate VideoProvider authorities",
+    )
+
     # Ensure LEANBACK_LAUNCHER activity explicitly declares 16:9 TV banner and P6-06 Cinema label
     replace_exact(
         manifest_path,
@@ -90,22 +117,33 @@ def patch_manifest(manifest_path: Path):
             android:label="@string/nova"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="archos.task.video"
+            android:taskAffinity="com.p606.cinema.task.video"
             android:theme="@style/MyLeanbackTheme.Launcher">""",
         "AndroidManifest explicit TV banner & label on LEANBACK_LAUNCHER",
     )
 
+    # Isolate remaining taskAffinity attributes from Nova Video Player
+    text = manifest_path.read_text(encoding="utf-8")
+    text = text.replace('android:taskAffinity="archos.task.video"', 'android:taskAffinity="com.p606.cinema.task.video"')
+    manifest_path.write_text(text, encoding="utf-8")
+    print("[P6-06] Isolated taskAffinity to com.p606.cinema.task.video in AndroidManifest.xml")
+
 
 def patch_build_gradle(gradle_path: Path):
     text = gradle_path.read_text(encoding="utf-8")
-    if f'applicationId = "{REQUIRED_APP_ID}"' not in text:
-        raise RuntimeError(f'Expected applicationId = "{REQUIRED_APP_ID}" in {gradle_path}')
+    if f'applicationId = "{LEGACY_APP_ID}"' not in text and f'applicationId = "{TARGET_APP_ID}"' not in text:
+        raise RuntimeError(f'Expected applicationId = "{LEGACY_APP_ID}" in {gradle_path}')
+    text = text.replace(
+        f'applicationId = "{LEGACY_APP_ID}"',
+        f'applicationId = "{TARGET_APP_ID}"',
+        1,
+    )
     text = text.replace(
         'resValue "string", "APP_INFO", "Nova v" + versionName + " (" + applicationId + ")"',
         'resValue "string", "APP_INFO", "P6-06 Cinema v" + versionName + " (" + applicationId + ")"',
     )
     gradle_path.write_text(text, encoding="utf-8")
-    print("[P6-06] Updated APP_INFO in build.gradle (applicationId preserved: org.courville.nova)")
+    print(f"[P6-06] Updated build.gradle: applicationId = {TARGET_APP_ID}, APP_INFO = P6-06 Cinema")
 
 
 def patch_strings(res_dir: Path):
@@ -1445,11 +1483,19 @@ def patch_one_tap_play_and_split_preview(video_dir: Path):
             final java.util.HashSet<Integer> seasons = new java.util.HashSet<>();
             android.database.Cursor c = null;
             try {
-                String sel = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + "=?";
+                String sel = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_SHOW_ID + "=? AND "
+                        + com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.ARCHOS_HIDE_FILE + "=0";
                 String sort = com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_SEASON + " ASC, "
                         + com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_EPISODE + " ASC";
+                android.net.Uri epUri = com.archos.mediaprovider.video.VideoStore.Video.Media.EXTERNAL_CONTENT_URI
+                        .buildUpon()
+                        .appendQueryParameter("group",
+                                "CASE WHEN " + com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_ONLINE_ID + ">0 THEN "
+                                        + com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.SCRAPER_E_ONLINE_ID
+                                        + " ELSE " + com.archos.mediaprovider.video.VideoStore.Video.VideoColumns._ID + " END")
+                        .build();
                 c = appCtx.getContentResolver().query(
-                        com.archos.mediaprovider.video.VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        epUri,
                         com.archos.mediacenter.video.browser.loader.VideoLoader.mProjection, sel, new String[]{ String.valueOf(showId) }, sort);
                 if (c != null && c.moveToFirst()) {
                     com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper mapper =
@@ -1772,15 +1818,32 @@ def patch_leanback_defaults(video_dir: Path):
 
 
 def verify(video_dir: Path):
-    print("\n=== P6-06 Cinema v2 Self-Verification ===")
+    print("\n=== P6-06 Cinema v18 Self-Verification ===")
     gradle_text = (video_dir / "build.gradle").read_text(encoding="utf-8")
-    assert f'applicationId = "{REQUIRED_APP_ID}"' in gradle_text, "applicationId mismatch!"
+    assert f'applicationId = "{TARGET_APP_ID}"' in gradle_text, "applicationId mismatch!"
 
     manifest_text = (video_dir / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert 'android:sharedUserId="archos.openmediacenter"' not in manifest_text, "legacy sharedUserId still present!"
+    assert f'android:authorities="{P606_AUTHORITY_SEARCH}"' in manifest_text, "SearchProviderVideo authority not isolated!"
+    assert f'android:authorities="{P606_AUTHORITY_VIDEO};{P606_AUTHORITY_SCRAPER}"' in manifest_text, "VideoProvider authorities not isolated!"
+    assert 'videocommunity' not in manifest_text and 'scrapercommunity' not in manifest_text, "legacy authority left in AndroidManifest.xml!"
+    assert 'android:taskAffinity="archos.task.video"' not in manifest_text, "legacy taskAffinity left in AndroidManifest.xml!"
     assert 'android:label="@string/nova"' in manifest_text, "manifest label mismatch!"
     assert 'android:icon="@mipmap/ic_launcher"' in manifest_text, "manifest icon mismatch!"
     assert 'android:roundIcon="@mipmap/ic_launcher_round"' in manifest_text, "manifest roundIcon missing!"
     assert 'android:banner="@drawable/nova_banner"' in manifest_text, "manifest banner mismatch!"
+
+    play_utils_text = (video_dir / "src/main/java/com/archos/mediacenter/video/utils/PlayUtils.java").read_text(encoding="utf-8")
+    assert '"org.courville.nova.provider"' not in play_utils_text, "hardcoded org.courville.nova.provider left in PlayUtils.java!"
+
+    searchable_text = (video_dir / "res/xml/searchable_video.xml").read_text(encoding="utf-8")
+    assert f'android:searchSuggestAuthority="{P606_AUTHORITY_SEARCH}"' in searchable_text, "searchable_video.xml authority not isolated!"
+
+    medialib_common = video_dir.parent / "MediaLib" / "src/com/archos/mediaprovider/ArchosMediaCommon.java"
+    if medialib_common.is_file():
+        mc_text = medialib_common.read_text(encoding="utf-8")
+        assert f'AUTHORITY_VIDEO = "{P606_AUTHORITY_VIDEO}"' in mc_text, "ArchosMediaCommon.AUTHORITY_VIDEO not isolated!"
+        assert f'AUTHORITY_SCRAPER = "{P606_AUTHORITY_SCRAPER}"' in mc_text, "ArchosMediaCommon.AUTHORITY_SCRAPER not isolated!"
 
     dnt_text = (video_dir / "res/values/donottranslate.xml").read_text(encoding="utf-8")
     assert f'<string name="nova">{APP_NAME}</string>' in dnt_text, "donottranslate @string/nova mismatch!"
@@ -1797,7 +1860,8 @@ def verify(video_dir: Path):
     for f in ("ic_launcher.xml", "ic_launcher_round.xml", "nova.xml"):
         assert (video_dir / f"res/mipmap-anydpi-v26/{f}").is_file(), f"Missing adaptive xml: {f}"
 
-    print("[PASS] applicationId = org.courville.nova")
+    print(f"[PASS] applicationId = {TARGET_APP_ID} (standalone, zero conflict with Nova)")
+    print(f"[PASS] Isolated authorities = {P606_AUTHORITY_VIDEO}, {P606_AUTHORITY_SCRAPER}, {P606_AUTHORITY_SEARCH}")
     print(f"[PASS] App display label = {APP_NAME}")
     print("[PASS] Fixed [Phim | Video Clip] tabs, Gold Settings gear, cleaned drawer, dual Grid/Split modes, one-tap play, and Player rotate + safe guards verified.")
 
@@ -2650,6 +2714,95 @@ def patch_tv_shows_unified_series(video_dir: Path):
     )
 
 
+def patch_standalone_package_id(video_dir: Path):
+    """Isolate all remaining hardcoded Nova/Archos package IDs and provider authorities to com.p606.cinema."""
+    # 1. Video/res/xml/searchable_video.xml
+    searchable = video_dir / "res/xml/searchable_video.xml"
+    replace_exact(
+        searchable,
+        'android:searchSuggestAuthority="browser.SearchProviderVideocommunity"',
+        f'android:searchSuggestAuthority="{P606_AUTHORITY_SEARCH}"',
+        "searchable_video.xml isolate searchSuggestAuthority",
+    )
+
+    # 2. Video/res/xml/shortcuts.xml (replace all occurrences of legacy targetPackage)
+    shortcuts = video_dir / "res/xml/shortcuts.xml"
+    if shortcuts.is_file():
+        sc_text = shortcuts.read_text(encoding="utf-8")
+        sc_new = sc_text.replace(
+            'android:targetPackage="com.archos.mediacenter.videocommunity"',
+            f'android:targetPackage="{TARGET_APP_ID}"',
+        )
+        if sc_new != sc_text:
+            shortcuts.write_text(sc_new, encoding="utf-8")
+            print(f"[P6-06] Updated shortcuts.xml targetPackage -> {TARGET_APP_ID}")
+
+    # 3. Video/src/main/java/com/archos/mediacenter/video/utils/PlayUtils.java (fix hardcoded FileProvider authority)
+    play_utils = video_dir / "src/main/java/com/archos/mediacenter/video/utils/PlayUtils.java"
+    replace_exact(
+        play_utils,
+        'subUri = FileProvider.getUriForFile(context, "org.courville.nova.provider", subFile);',
+        'subUri = FileProvider.getUriForFile(context, context.getApplicationContext().getPackageName() + ".provider", subFile);',
+        "PlayUtils.java dynamic FileProvider authority",
+    )
+
+    # 4. Video/proguard-project.txt
+    proguard = video_dir / "proguard-project.txt"
+    if proguard.is_file():
+        pg_text = proguard.read_text(encoding="utf-8")
+        if "-keepnames class org.courville.nova.** { *; }" in pg_text:
+            pg_text = pg_text.replace(
+                "-keepnames class org.courville.nova.** { *; }",
+                f"-keepnames class {TARGET_APP_ID}.** {{ *; }}",
+                1,
+            )
+            proguard.write_text(pg_text, encoding="utf-8")
+            print(f"[P6-06] Updated proguard-project.txt keepnames -> {TARGET_APP_ID}")
+
+    # 5. MediaLib/src/com/archos/mediaprovider/ArchosMediaCommon.java (isolate ContentProvider URIs)
+    medialib_common = video_dir.parent / "MediaLib" / "src/com/archos/mediaprovider/ArchosMediaCommon.java"
+    if medialib_common.is_file():
+        replace_exact(
+            medialib_common,
+            'public static final String AUTHORITY_VIDEO = "com.archos.media.videocommunity";',
+            f'public static final String AUTHORITY_VIDEO = "{P606_AUTHORITY_VIDEO}";',
+            "ArchosMediaCommon AUTHORITY_VIDEO",
+        )
+        replace_exact(
+            medialib_common,
+            'public static final String AUTHORITY_SCRAPER = "com.archos.media.scrapercommunity";',
+            f'public static final String AUTHORITY_SCRAPER = "{P606_AUTHORITY_SCRAPER}";',
+            "ArchosMediaCommon AUTHORITY_SCRAPER",
+        )
+    else:
+        print(f"[P6-06] Warning: MediaLib not found at {medialib_common} (skipped)")
+
+    # 6. FileCoreLibrary: isolate fallback paths referencing org.courville.nova
+    fcl_dir = video_dir.parent / "FileCoreLibrary"
+    file_utils_q = fcl_dir / "src/com/archos/filecorelibrary/FileUtilsQ.java"
+    if file_utils_q.is_file():
+        replace_exact(
+            file_utils_q,
+            'private static final String DEFAULT_PUBLIC_APP_DIR = "/sdcard/Android/data/org.courville.nova/files";',
+            f'private static final String DEFAULT_PUBLIC_APP_DIR = "/sdcard/Android/data/{TARGET_APP_ID}/files";',
+            "FileUtilsQ DEFAULT_PUBLIC_APP_DIR",
+        )
+        replace_exact(
+            file_utils_q,
+            'String pkgName = (context != null) ? context.getPackageName() : "org.courville.nova";',
+            f'String pkgName = (context != null) ? context.getPackageName() : "{TARGET_APP_ID}";',
+            "FileUtilsQ fallback pkgName",
+        )
+    samba_cfg = fcl_dir / "src/com/archos/filecorelibrary/samba/SambaConfiguration.java"
+    if samba_cfg.is_file():
+        replace_exact(
+            samba_cfg,
+            'Environment.getExternalStorageDirectory()+"/Android/data/org.courville.nova/files/smb/credentials.conf"',
+            f'Environment.getExternalStorageDirectory()+"/Android/data/{TARGET_APP_ID}/files/smb/credentials.conf"',
+            "SambaConfiguration credentials.conf path",
+        )
+
+
 def main():
     if len(sys.argv) != 2:
         print(f"Usage: {sys.argv[0]} <path_to_Video_module>", file=sys.stderr)
@@ -2668,6 +2821,7 @@ def main():
     copy_overlay(overlay_res, video_dir / "res")
     patch_manifest(video_dir / "AndroidManifest.xml")
     patch_build_gradle(video_dir / "build.gradle")
+    patch_standalone_package_id(video_dir)
     patch_strings(video_dir / "res")
     patch_styles_and_dimens(video_dir / "res")
     patch_theme_manager(video_dir)
