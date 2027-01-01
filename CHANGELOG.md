@@ -1,3 +1,46 @@
+# P6-06 Cinema (Fork của Chú Cuội — `com.p606.cinema`)
+
+> **AI Handoff Notes:** Đây là nhánh tùy biến riêng của Chú Cuội từ `nova-video-player/aos-AVP` trên branch `nova`, build APK qua `.github/workflows/build-apk.yml`. Package độc lập `com.p606.cinema` (không xung đột provider với Nova gốc). Mọi thay đổi mới phải ghi thêm lên đầu mục này trước khi push build APK.
+
+## [P6-06 Cinema v18] - 2026-12-30
+### Changed / Fixed
+- Tách hoàn toàn package thành **`com.p606.cinema`** với các `ContentProvider` độc lập để cài song song với ứng dụng khác không xung đột.
+- Lọc trùng (deduplicate) danh sách tập phim trong hộp thoại Episode Picker.
+
+## [P6-06 Cinema v17] - 2026-12-30
+### Added / Fixed
+- Hiển thị **Phim Bộ (TV Series)** chung với **Phim Lẻ (Movies)** trong tab P6-06 Cinema, gắn huy hiệu số tập màu vàng (gold episode badge) và hộp thoại chọn tập.
+- Sửa lỗi tham chiếu `android.content.Context` và `VideoStore.Video.VideoColumns` trong Episode Picker.
+
+## [P6-06 Cinema v16 (SONY_FIX)] - 2026-12-22
+### Fixed
+- Triển khai **6-slot Multi-Format Reusable AudioTrack Pool** giữ nguyên passthrough **AC3/EAC3/DTS/5.1** và PCM cho dàn Sony Muteki AVR, tránh lỗi `Error -12 cblk leak` khi chuyển bài/phim liên tục.
+
+## [P6-06 Cinema v15 – v15b (SONY_FIX)] - 2026-12-22
+### Fixed
+- Dùng singleton reusable Stereo PCM `AudioTrack` trên Sony API 26 để diệt lỗi rò rỉ `Error -12 cblk`.
+- Tránh xung đột `stdbool.h` với `typedef bool` trong `audio_interface_audiotrack_java.c`.
+
+## [P6-06 Cinema v14] - 2026-12-22
+### Fixed
+- Truyền `videoUri` vào Cursor adapters giúp tab **Video Clip** hiển thị đúng ảnh thumbnail `.jpg` qua SMB và không bị xuống dòng tab.
+
+## [P6-06 Cinema v13] - 2026-12-22
+### Added
+- Hỗ trợ file marker **`.noscrape`** trong `AutoScrapeService` để thư mục clip trực tiếp luôn vào tab Video Clip, không bị quét nhầm thành phim.
+
+## [P6-06 Cinema v10 – v12b] - 2026-12-20
+### Added / Fixed
+- Giao diện TV lưới **5 cột**, viền focus D-pad màu vàng phát sáng đồng bộ khắp ứng dụng & SMB/UPnP sub-menu, tiêu đề **RẠP PHIM CỦA CHÚ CUỘI**.
+- Sửa lỗi kẹt vòng lặp D-pad trên TV, sửa nảy focus ở Video Clip, tự trích xuất thumbnail cho SMB Video Clip, xử lý `DPAD_DOWN` trong `MainActivity.dispatchKeyEvent`.
+
+## [P6-06 Cinema v2 – v9] - 2026-12-19 → 2026-12-20
+### Added / Changed
+- Hợp nhất Android TV và điện thoại sang giao diện P6-06 Cinema: top tabs, bảng cài đặt thu gọn, thanh poster bên trái + chi tiết 4 thẻ bên phải (đầy đủ codec/resolution/bitrate/fps/MediaCodec/audio/subtitles, dàn diễn viên, đạo diễn, thể loại), nút **Xem Phim** vàng sang trọng, xoay màn hình trong player, bỏ Cloud, tối ưu tốc độ build CI với Gradle cache.
+
+---
+<!-- Upstream NOVA Video Player Changelog Below -->
+
 # Nova Video Player changelog
 
 <a id="v6.4.51"></a>

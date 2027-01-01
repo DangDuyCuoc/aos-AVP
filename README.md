@@ -1,5 +1,22 @@
 # NOVA: opeN sOurce Video plAyer
 
+<!-- AI-HANDOFF-SYNC:START -->
+## 📌 P6-06 Cinema — Bản Tùy Biến Của Chú Cuội (AI Handoff)
+
+- **Phiên bản hiện tại:** `P6-06 Cinema v18` (Cập nhật: `2026-12-30`)
+- **Package Name:** `com.p606.cinema` (độc lập hoàn toàn, cài song song được với Nova Video Player gốc)
+- **Branch mặc định:** `nova`
+- **CI/CD Build APK:** [`.github/workflows/build-apk.yml`](./.github/workflows/build-apk.yml)
+- **Lịch sử phiên bản đầy đủ:** Xem phần đầu file **[`CHANGELOG.md`](./CHANGELOG.md)** (`P6-06 Cinema v18 → v2`).
+- **Tính năng & bản vá trọng tâm đang có:**
+  - Hiển thị cả **Phim Bộ (TV Series)** lẫn **Phim Lẻ (Movies)** ngay trong tab P6-06 Cinema kèm huy hiệu số tập màu vàng và hộp thoại chọn tập (đã lọc trùng).
+  - **SONY_FIX (v15–v16):** Pool 6-slot Multi-Format Reusable `AudioTrack` giữ nguyên passthrough AC3/EAC3/DTS 5.1 và PCM cho dàn âm thanh Sony Muteki AVR, khắc phục triệt để lỗi rò rỉ `Error -12 cblk` trên Android API 26.
+  - Hỗ trợ file đánh dấu `.noscrape` để Video Clip SMB luôn đi đúng tab Video Clip và hiển thị ảnh `.jpg` thumbnail.
+  - Giao diện TV 5 cột, viền focus D-pad màu vàng phát sáng, tiêu đề *RẠP PHIM CỦA CHÚ CUỘI*, loại bỏ Cloud và dual-pane cũ.
+- **Quy tắc bắt buộc khi cập nhật bản mới:** Mọi commit nâng phiên bản để build APK **bắt buộc** phải ghi rõ vào đầu `CHANGELOG.md` và cập nhật block này trong `README.md`.
+<!-- AI-HANDOFF-SYNC:END -->
+
+
 [![GitHub release](https://img.shields.io/github/v/release/nova-video-player/aos-AVP.svg?logo=github&label=GitHub&cacheSeconds=3600)](https://github.com/moneytoo/Player/releases/latest)
 [![GitHub downloads](https://img.shields.io/github/downloads/nova-video-player/aos-AVP/total?logo=github&cacheSeconds=3600)](https://github.com/nova-video-player/aos-AVP/releases/latest)
 [![Google Play version](https://img.shields.io/endpoint?color=green&logo=google-play&logoColor=white&url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Dorg.courville.nova%26gl%3DUS%26hl%3Den%26l%3DGoogle%2520Play%26m%3D%24version)](https://play.google.com/store/apps/details?id=org.courville.nova)
